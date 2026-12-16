@@ -55,7 +55,7 @@ def onboarding_view():
 
 
 @pages_bp.route('/dashboard')
-@pages_bp.route('/scout-dashboard')
+@pages_bp.route('/scout-dashboard', endpoint='dashboard_legacy')
 @member_required
 def dashboard_view():
     user = current_user()
@@ -125,7 +125,7 @@ def events_view():
 
 
 @pages_bp.route('/teams-dir')
-@pages_bp.route('/teams')
+@pages_bp.route('/teams', endpoint='teams_legacy')
 @member_required
 def teams_view():
     user = current_user()
@@ -160,8 +160,8 @@ def rankings_view():
 
 
 @pages_bp.route('/analytics')
-@pages_bp.route('/head-scout-stats')
-@pages_bp.route('/head-scout-analytics')
+@pages_bp.route('/head-scout-stats', endpoint='analytics_legacy')
+@pages_bp.route('/head-scout-analytics', endpoint='analytics_legacy2')
 @member_required
 def analytics_view():
     user = current_user()
@@ -300,7 +300,7 @@ def profile_view():
 
 
 @pages_bp.route('/profile/edit')
-@pages_bp.route('/profile-edit')
+@pages_bp.route('/profile-edit', endpoint='profile_edit_legacy')
 @login_required
 def profile_edit_view():
     return redirect(url_for('pages.profile_view'))
