@@ -5,7 +5,8 @@
 <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
   <div><h2 class="page-title">Pick list</h2>
     <p class="text-muted">{% if event %}{{ event.name }} · {% endif %}Shared with every admin of your team. Drag to reorder.</p>
-    <p id="saved" class="text-sm text-muted mt-1"></p></div>
+    <div class="flex flex-wrap items-center gap-2 mt-1"><p id="saved" class="text-sm text-muted"></p>
+      <span id="live" class="chip chip-good hidden" role="status"><span class="size-2 rounded-full bg-good animate-pulse"></span><span>Live</span></span></div></div>
   <div class="flex flex-wrap gap-2">
     <label class="btn btn-secondary cursor-pointer"><input type="checkbox" id="selection-mode" class="check"> Alliance selection mode</label>
     <button class="btn btn-secondary" id="refresh"><span class="material-symbols-outlined">sync</span><span class="hidden sm:inline">Refresh</span></button>
@@ -70,49 +71,106 @@ function setSaved(d) {
   document.getElementById('saved').textContent = d && d.updated_at ? `Saved ${new Date(d.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${d.updated_by ? ' by ' + d.updated_by : ''}` : 'Not saved yet';
 }
 
+// ── Live sync ──
+// Every local change is kept as an operation until the server accepts it. If someone else
+// saved first (409), we take their list and replay our operations on top, so nobody's
+// change is lost. Other people's changes arrive by polling every few seconds.
+let version = 0, pending = [], saving = false, dragging = false;
+const applyServer = (d) => { state = { order: d.order, notes: d.notes, dnp: d.dnp, picked: d.picked }; version = d.version || 0; };
+
+function change(op) {
+  op(state); pending.push(op);
+  if (!state.order.length) state.order = orderedTeams();
+  render(); save();
+}
+
 function save() {
   clearTimeout(saveTimer);
   document.getElementById('saved').textContent = 'Saving…';
-  saveTimer = setTimeout(async () => {
-    try { setSaved(await api('/api/picklist', 'PUT', { year: YEAR, ...state })); }
-    catch (err) { toast(err.message, 'error'); document.getElementById('saved').textContent = 'Not saved — check your connection'; }
-  }, 500);
+  saveTimer = setTimeout(flush, 400);
+}
+
+async function flush() {
+  if (saving || !pending.length) return;
+  saving = true;
+  const sent = pending.length;
+  try {
+    const d = await api('/api/picklist', 'PUT', { year: YEAR, base_version: version, ...state });
+    pending = pending.slice(sent); version = d.version; setSaved(d);
+  } catch (err) {
+    if (err.status === 409 && err.data && err.data.current) {
+      applyServer(err.data.current);
+      pending.forEach((op) => op(state));      // replay ours on top of theirs
+      if (!state.order.length) state.order = orderedTeams();
+      if (!dragging) render();
+      saving = false; return flush();
+    }
+    toast(err.message, 'error'); document.getElementById('saved').textContent = 'Not saved — check your connection';
+  }
+  saving = false;
+  if (pending.length) save();
+}
+
+async function poll() {
+  if (document.hidden) return;
+  try {
+    const d = await api(`/api/picklist/poll?year=${YEAR}&since=${version}`);
+    const live = document.getElementById('live');
+    live.classList.remove('hidden');
+    live.querySelector('span:last-child').textContent = d.editors.length ? `Live · ${d.editors.join(', ')} also here` : 'Live';
+    if (d.changed && !pending.length && !saving) {
+      const who = d.data.updated_by;
+      applyServer(d.data); setSaved(d.data);
+      if (!dragging) render();
+      if (who && who !== {{ current_user.name|tojson }}) toast(`Updated by ${who}`);
+    }
+  } catch (_) { document.getElementById('live').classList.add('hidden'); }
 }
 
 async function load() {
-  try { const d = await api('/api/picklist?year=' + YEAR); state = { order: d.order, notes: d.notes, dnp: d.dnp, picked: d.picked }; setSaved(d); }
+  try { const d = await api('/api/picklist?year=' + YEAR); applyServer(d); setSaved(d); }
   catch (err) { toast(err.message, 'error'); }
   render();
 }
 
 Sortable.create(document.getElementById('list'), {
   handle: '.handle', animation: 150, delay: 0, ghostClass: 'opacity-30',
-  onEnd() { state.order = [...document.querySelectorAll('#list > li')].map((li) => +li.dataset.n); render(); save(); },
+  onStart() { dragging = true; },
+  onEnd(evt) {
+    dragging = false;
+    const lis = [...document.querySelectorAll('#list > li')];
+    const n = +evt.item.dataset.n, prev = lis[evt.newIndex - 1] ? +lis[evt.newIndex - 1].dataset.n : null;
+    // Move "after the team that is now above it": still meaningful if others reordered meanwhile.
+    change((st) => {
+      const order = (st.order.length ? st.order : orderedTeams()).filter((x) => x !== n);
+      order.splice(prev === null ? 0 : order.indexOf(prev) + 1, 0, n);
+      st.order = order;
+    });
+  },
 });
 
 document.getElementById('list').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const n = +b.closest('li').dataset.n;
-  const toggle = (arr) => (arr.includes(n) ? arr.filter((x) => x !== n) : [...arr, n]);
-  if (b.dataset.act === 'dnp') state.dnp = toggle(state.dnp);
-  if (b.dataset.act === 'picked') state.picked = toggle(state.picked);
   if (b.dataset.act === 'note') { noteFor = n; document.getElementById('note-title').textContent = 'Note for ' + n; document.getElementById('note-text').value = state.notes[n] || ''; openModal('note-modal'); return; }
-  if (!state.order.length) state.order = orderedTeams();
-  render(); save();
+  const key = b.dataset.act, on = !state[key].includes(n);   // set explicitly, so a replay stays correct
+  change((st) => { st[key] = on ? [...new Set([...st[key], n])] : st[key].filter((x) => x !== n); });
 });
 document.getElementById('note-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  const v = document.getElementById('note-text').value.trim();
-  if (v) state.notes[noteFor] = v; else delete state.notes[noteFor];
-  closeModal('note-modal'); render(); save();
+  const v = document.getElementById('note-text').value.trim(), n = noteFor;
+  closeModal('note-modal');
+  change((st) => { if (v) st.notes[n] = v; else delete st.notes[n]; });
 });
 document.getElementById('selection-mode').addEventListener('change', render);
 document.getElementById('refresh').addEventListener('click', load);
 document.getElementById('reset').addEventListener('click', async () => {
   if (!confirm('Reset the order, notes and do-not-pick list for everyone?')) return;
-  try { await api('/api/picklist?year=' + YEAR, 'DELETE'); state = { order: [], notes: {}, dnp: [], picked: [] }; setSaved(null); render(); toast('Pick list reset', 'success'); }
+  try { await api('/api/picklist?year=' + YEAR, 'DELETE'); state = { order: [], notes: {}, dnp: [], picked: [] }; version = 0; pending = []; setSaved(null); render(); toast('Pick list reset', 'success'); }
   catch (err) { toast(err.message, 'error'); }
 });
 load();
+setInterval(poll, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 </script>
 {% endblock %}

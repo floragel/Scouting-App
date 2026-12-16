@@ -422,5 +422,14 @@ class PickList(db.Model):
     picked_json = db.Column(db.Text, nullable=False, default='[]')   # already picked during selection
     updated_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+    version = db.Column(db.Integer, nullable=False, default=0, server_default='0')  # bumped on every save
 
     __table_args__ = (UniqueConstraint('org_team_id', 'year', name='uq_picklist_org_year'),)
+
+
+class LivePresence(db.Model):
+    """Who is looking at a live page (e.g. the pick list) right now."""
+    __tablename__ = 'live_presence'
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    channel = db.Column(db.String(64), primary_key=True)
+    seen_at = db.Column(db.DateTime, nullable=False, default=utcnow)
