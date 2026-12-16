@@ -15,6 +15,7 @@ const PRECACHE = [
   '/shared_assets/app.js?v=__ASSET_VERSION__',
   '/shared_assets/auto_field_new.png',
   '/static/pwa/icon-192.png',
+  '/static/brand/app-icon.svg',
   '/manifest.json',
 ];
 const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];

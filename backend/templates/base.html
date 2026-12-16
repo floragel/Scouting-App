@@ -9,7 +9,8 @@
   </script>
   <meta name="theme-color" content="#141B26">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" href="/static/pwa/icon-192.png">
+  <link rel="icon" href="/static/brand/app-icon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/static/pwa/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="/static/pwa/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -65,10 +66,10 @@
   <!-- Sidebar: icon rail on tablets, full sidebar on desktop -->
   <nav class="app-sidebar scrollbar-thin" aria-label="Main">
     <a href="/dashboard" class="flex items-center gap-3 px-1 mb-4" title="Dashboard">
-      <span class="bumper text-lg shrink-0" style="min-width:2.6em">{{ u.team.team_number if u.team else '—' }}</span>
-      <span class="sidebar-wide leading-tight">
+      <img src="/static/brand/app-icon.svg" alt="" width="44" height="44" class="shrink-0 rounded-xl">
+      <span class="sidebar-wide leading-tight min-w-0">
         <span class="block font-display font-bold text-lg">Scouting</span>
-        <span class="block text-xs text-muted truncate max-w-[140px]">{{ u.team.display_name if u.team else 'No team yet' }}</span>
+        <span class="block text-xs text-muted truncate max-w-[140px]">{% if u.team %}<span translate="no">{{ u.team.team_number }}</span> · {{ u.team.display_name }}{% else %}No team yet{% endif %}</span>
       </span>
     </a>
     {% if u.is_active_member %}
