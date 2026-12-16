@@ -82,6 +82,7 @@
     {{ navlink('/analytics', 'monitoring', 'Analytics', '/head-scout') }}
     {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{{ navlink('/quality', 'fact_check', 'Data quality') }}{% endif %}
     <div class="nav-group-title">Team</div>
+    {{ navlink('/scouts', 'emoji_events', 'Scout leaderboard') }}
     {{ navlink('/members', 'badge', 'Members') }}
     {% if u.is_admin %}{{ navlink('/admin-hub', 'admin_panel_settings', 'Admin hub') }}{% endif %}
     {% else %}
@@ -151,6 +152,7 @@
         {{ navlink('/drive-team-briefing', 'sports_esports', 'Match briefing') }}
         {{ navlink('/analytics', 'monitoring', 'Analytics', '/head-scout') }}
         {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{{ navlink('/quality', 'fact_check', 'Data quality') }}{% endif %}
+        {{ navlink('/scouts', 'emoji_events', 'Scout leaderboard') }}
         {{ navlink('/members', 'badge', 'Members') }}
         {% if u.is_admin %}{{ navlink('/admin-hub', 'admin_panel_settings', 'Admin hub') }}{% endif %}
         {% endif %}

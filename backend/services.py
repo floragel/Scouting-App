@@ -513,3 +513,71 @@ def event_predictions(user, event):
         out.append(entry)
     return {'matches': out, 'accuracy': {'correct': right, 'checked': checked,
                                          'pct': round(100 * right / checked) if checked else None}}
+
+
+# ─── Scout leaderboard ────────────────────────────────────────────────────
+
+BADGES = [
+    # (id, icon, label, description, test(stats))
+    ('first', 'flag', 'First report', 'Submitted a first report', lambda s: s['matches'] + s['pits'] >= 1),
+    ('m25', 'visibility', '25 matches', 'Scouted 25 matches', lambda s: s['matches'] >= 25),
+    ('m100', 'military_tech', '100 matches', 'Scouted 100 matches', lambda s: s['matches'] >= 100),
+    ('pit', 'build', 'Pit crew', 'Wrote 10 pit reports', lambda s: s['pits'] >= 10),
+    ('sharp', 'target', 'Sharp eye', 'Within 12% of official scores over 10+ alliances',
+     lambda s: s['checked'] >= 10 and s['error'] is not None and s['error'] <= 12),
+    ('notes', 'edit_note', 'Storyteller', 'Left useful notes on 20 reports', lambda s: s['with_notes'] >= 20),
+    ('paths', 'gesture', 'Path artist', 'Drew 10 autonomous paths', lambda s: s['paths'] >= 10),
+]
+
+
+def scout_leaderboard(user, year, event=None):
+    """Points: 10 per match report, 15 per pit report, up to +50% for accuracy."""
+    events = [event] if event else [e for e in events_for_year(year)]
+    event_ids = [e.id for e in events]
+    members = User.query.filter_by(team_id=user.team_id, status='active').all()
+    s = {m.id: {'id': m.id, 'name': m.name, 'picture': m.profile_picture, 'initials': m.initials,
+                'matches': 0, 'pits': 0, 'with_notes': 0, 'paths': 0, 'checked': 0, 'abs_err': 0.0,
+                'error': None, 'last': None} for m in members}
+    if event_ids:
+        for r in match_query(user).filter(MatchScoutData.event_id.in_(event_ids)).all():
+            e = s.get(r.scouter_id)
+            if not e:
+                continue
+            e['matches'] += 1
+            e['with_notes'] += 1 if r.notes and len(r.notes.strip()) >= 15 else 0
+            e['paths'] += 1 if r.auto_trajectory and r.auto_trajectory not in ('[]', 'null') else 0
+            ts = r.updated_at or r.created_at
+            if ts and (e['last'] is None or ts > e['last']):
+                e['last'] = ts
+        for p in pit_query(user).filter(PitScoutData.event_id.in_(event_ids)).all():
+            if p.scouter_id in s:
+                s[p.scouter_id]['pits'] += 1
+        for ev in events:
+            if not ev.tba_key or ev.status == 'upcoming':
+                continue
+            try:
+                q = quality_report(user, ev)
+            except Exception:
+                continue
+            for sc in q['scouts']:
+                if sc['scouter_id'] in s:
+                    s[sc['scouter_id']]['checked'] += sc['alliances']
+                    s[sc['scouter_id']]['abs_err'] += sc['mean_abs_error_pct'] * sc['alliances']
+    rows = []
+    for e in s.values():
+        if e['checked']:
+            e['error'] = round(e['abs_err'] / e['checked'], 1)
+        base = e['matches'] * 10 + e['pits'] * 15
+        accuracy_bonus = 0
+        if e['error'] is not None and e['checked'] >= 5:
+            accuracy_bonus = round(base * max(0.0, 0.5 - e['error'] / 60))   # 0% gap → +50%, 30%+ → 0
+        e['points'] = base + accuracy_bonus
+        e['accuracy_bonus'] = accuracy_bonus
+        e['badges'] = [{'id': b[0], 'icon': b[1], 'label': b[2], 'description': b[3]} for b in BADGES if b[4](e)]
+        e['last'] = e['last'].isoformat() if e['last'] else None
+        e.pop('abs_err')
+        rows.append(e)
+    rows.sort(key=lambda e: (-e['points'], e['name'] or ''))
+    for i, e in enumerate(rows, 1):
+        e['rank'] = i
+    return rows

@@ -173,6 +173,20 @@ def analytics_view():
                            selected_event=selected_event, stats=list(stats.values()))
 
 
+@pages_bp.route('/scouts')
+@member_required
+def scouts_view():
+    """Scout leaderboard for the season or the current event."""
+    user = current_user()
+    year, seasons = _year()
+    scope = request.args.get('scope', 'season')
+    event = services.active_event(user, year) if scope == 'event' else None
+    rows = services.scout_leaderboard(user, year, event)
+    return render_template('scouts.html', seasons=seasons, selected_year=year, rows=rows,
+                           scope='event' if event else 'season', event=event,
+                           badges=[{'id': b[0], 'icon': b[1], 'label': b[2], 'description': b[3]} for b in services.BADGES])
+
+
 @pages_bp.route('/quality')
 @admin_required
 def quality_view():

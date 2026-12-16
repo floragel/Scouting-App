@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block title %}Scout leaderboard{% endblock %}
+{% macro avatar(r, size='size-10') %}{% if r.picture %}<img src="{{ r.picture }}" alt="" class="{{ size }} rounded-full object-cover">{% else %}<span class="{{ size }} rounded-full bg-raised border border-line grid place-items-center font-bold">{{ r.initials }}</span>{% endif %}{% endmacro %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+  <div><h2 class="page-title">Scout leaderboard</h2>
+    <p class="text-muted max-w-xl">10 points per match report, 15 per pit report, and up to 50% more for reports that match the official scores.</p></div>
+  <div class="seg" role="radiogroup" aria-label="Period">
+    <input type="radio" name="scope" id="sc-season" value="season" {% if scope == 'season' %}checked{% endif %} onchange="location.href='?scope=season&year={{ selected_year }}'"><label for="sc-season" class="px-3">Season {{ selected_year }}</label>
+    <input type="radio" name="scope" id="sc-event" value="event" {% if scope == 'event' %}checked{% endif %} onchange="location.href='?scope=event&year={{ selected_year }}'"><label for="sc-event" class="px-3">This event</label>
+  </div>
+</div>
+
+{% set ranked = rows|selectattr('points')|list %}
+{% if not ranked %}
+<div class="panel empty"><span class="material-symbols-outlined text-5xl text-muted">emoji_events</span>
+  <p class="font-bold text-lg mt-2">No reports yet{% if event %} at {{ event.name }}{% endif %}</p><p class="text-muted">The first report puts you on the board.</p></div>
+{% else %}
+<!-- Podium -->
+<div class="grid grid-cols-3 gap-2 sm:gap-4 items-end mb-4 max-w-3xl">
+  {% for pos in [1, 0, 2] %}{% if ranked|length > pos %}{% set r = ranked[pos] %}
+  <div class="panel panel-pad text-center {% if pos == 0 %}border-accent/60 pb-8{% endif %} {% if r.id == current_user.id %}ring-2 ring-accent{% endif %}">
+    <span class="font-display font-bold {% if pos == 0 %}text-accent-ink text-4xl{% else %}text-muted text-3xl{% endif %}">{{ pos + 1 }}</span>
+    <div class="flex justify-center my-2">{{ avatar(r, 'size-14' if pos == 0 else 'size-11') }}</div>
+    <p class="font-bold truncate">{{ r.name }}</p>
+    <p class="font-display font-bold text-2xl">{{ r.points }}<span class="text-sm text-muted font-sans font-semibold"> pts</span></p>
+  </div>
+  {% endif %}{% endfor %}
+</div>
+
+<section class="panel" aria-labelledby="all-h">
+  <h3 id="all-h" class="sr-only">All scouts</h3>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th class="num">#</th><th>Scout</th><th class="num">Points</th><th class="num">Matches</th><th class="num">Pits</th><th class="num" title="Average gap with official alliance scores">Accuracy</th><th>Badges</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr {% if r.id == current_user.id %}class="bg-accent/10"{% endif %}>
+          <td class="num font-display font-bold text-lg">{{ r.rank if r.points else '—' }}</td>
+          <td><div class="flex items-center gap-3 min-w-[160px]">{{ avatar(r, 'size-8') }}<span class="font-bold">{{ r.name }}{% if r.id == current_user.id %} <span class="text-muted font-normal">(you)</span>{% endif %}</span></div></td>
+          <td class="num font-bold">{{ r.points }}{% if r.accuracy_bonus %}<span class="text-xs text-good block">+{{ r.accuracy_bonus }} accuracy</span>{% endif %}</td>
+          <td class="num">{{ r.matches }}</td>
+          <td class="num">{{ r.pits }}</td>
+          <td class="num">{% if r.error is not none %}<span class="chip {% if r.error <= 15 %}chip-good{% elif r.error <= 30 %}chip-accent{% else %}chip-red{% endif %}">±{{ r.error }}%</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td><div class="flex gap-1">{% for b in r.badges %}<span class="material-symbols-outlined text-accent-ink" title="{{ b.label }}: {{ b.description }}" aria-label="{{ b.label }}">{{ b.icon }}</span>{% endfor %}</div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="panel panel-pad mt-4" aria-labelledby="b-h">
+  <h3 id="b-h" class="font-display font-bold text-xl mb-3">Badges</h3>
+  <ul class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    {% for b in badges %}
+    <li class="flex items-start gap-3"><span class="material-symbols-outlined text-accent-ink text-3xl">{{ b.icon }}</span><span><span class="font-bold block">{{ b.label }}</span><span class="text-sm text-muted">{{ b.description }}</span></span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}
