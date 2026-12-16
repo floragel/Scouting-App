@@ -113,12 +113,16 @@ async function selectTeam(id) {
     <div class="grid gap-4 xl:grid-cols-2">
       <div class="panel panel-pad"><h3 class="font-display font-bold text-xl mb-2">Profile</h3>
         ${s.matches_played ? '<div class="relative h-64"><canvas id="radar"></canvas></div>' : '<div class="empty">No match data yet.</div>'}</div>
-      <div class="panel panel-pad"><h3 class="font-display font-bold text-xl mb-2">Autonomous paths</h3>
+      <div class="panel panel-pad"><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><h3 class="font-display font-bold text-xl">Autonomous</h3>
+        <div class="seg" role="radiogroup" aria-label="Field view">
+          <input type="radio" name="fv" id="fv-paths" value="paths" checked><label for="fv-paths" class="px-3">Paths</label>
+          <input type="radio" name="fv" id="fv-heat" value="heat"><label for="fv-heat" class="px-3">Heatmap</label>
+        </div></div>
         <div class="relative w-full rounded-lg overflow-hidden bg-raised" style="aspect-ratio:1024/500">
           <img src="/static/images/auto_field_new.png" alt="Field" class="absolute inset-0 w-full h-full object-cover opacity-80">
           <canvas id="paths" class="absolute inset-0 w-full h-full"></canvas>
         </div>
-        <p class="text-xs text-muted mt-2">Dots: starting positions. Square: average start.</p></div>
+        <p class="text-xs text-muted mt-2" id="fv-help">Dots: starting positions. Square: average start.</p></div>
     </div>
     <div class="panel panel-pad grid gap-4 lg:grid-cols-[1fr_240px]">
       <div><h3 class="font-display font-bold text-xl mb-2">Pit report</h3>
@@ -138,7 +142,14 @@ async function selectTeam(id) {
   document.getElementById('back-btn')?.addEventListener('click', () => {
     document.getElementById('detail-pane').classList.add('hidden'); document.getElementById('list-pane').classList.remove('hidden');
   });
-  drawAutoPaths(document.getElementById('paths'), d.matches);
+  const drawField = () => {
+    const heat = document.getElementById('fv-heat')?.checked;
+    const c = document.getElementById('paths');
+    if (heat) drawHeatmap(c, d.matches, { mode: 'both' }); else drawAutoPaths(c, d.matches);
+    document.getElementById('fv-help').textContent = heat ? 'Where this robot starts and drives in auto: red = most often.' : 'Dots: starting positions. Square: average start.';
+  };
+  document.querySelectorAll('input[name=fv]').forEach((r) => r.addEventListener('change', drawField));
+  drawField();
   if (s.matches_played) drawRadar(d.performance_profile);
   const url = new URL(location.href); url.searchParams.set('team', d.team_number); url.searchParams.set('event', sel.value); history.replaceState(null, '', url);
 }

@@ -284,3 +284,53 @@ window.chartColor = function (v) {
   const raw = getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   return raw ? 'rgb(' + raw.split(/\s+/).join(',') + ')' : '#888';
 };
+
+/* Heatmap of autonomous starting positions and/or paths (normalised 0..1 coords).
+ * opts.mode: 'start' | 'path' | 'both' (default both); opts.fold: rotate blue-side data onto the
+ * red side (field is rotationally symmetric) so all robots share one half. */
+window.drawHeatmap = function (canvas, matches, opts) {
+  if (!canvas) return 0;
+  opts = opts || {};
+  const mode = opts.mode || 'both';
+  const rect = canvas.getBoundingClientRect();
+  const W = Math.max(1, Math.round(rect.width)), H = Math.max(1, Math.round(rect.height));
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const parse = (v) => { if (!v || v === 'None') return null; try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (_) { return null; } };
+  const fold = (p) => (opts.fold && p.x > 0.5 ? { x: 1 - p.x, y: 1 - p.y } : p);
+  const pts = [];
+  (matches || []).forEach((m) => {
+    if (mode !== 'path') {
+      const sp = parse(m.starting_position);
+      if (sp && typeof sp.x === 'number') pts.push([fold(sp), 3]);
+    }
+    if (mode !== 'start') {
+      const strokes = parse(m.auto_trajectory);
+      (Array.isArray(strokes) ? strokes : []).forEach((s) => {
+        const ps = (s && s.points) || [];
+        for (let i = 0; i < ps.length; i += Math.max(1, Math.floor(ps.length / 40))) pts.push([fold(ps[i]), 0.6]);
+      });
+    }
+  });
+  if (!pts.length) { ctx.clearRect(0, 0, W, H); return 0; }
+  const off = document.createElement('canvas'); off.width = W; off.height = H;
+  const o = off.getContext('2d');
+  const R = Math.max(12, W / 28);
+  pts.forEach(([p, w]) => {
+    const g = o.createRadialGradient(p.x * W, p.y * H, 0, p.x * W, p.y * H, R);
+    g.addColorStop(0, `rgba(0,0,0,${Math.min(1, 0.12 * w)})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    o.fillStyle = g; o.fillRect(p.x * W - R, p.y * H - R, R * 2, R * 2);
+  });
+  const img = o.getImageData(0, 0, W, H), d = img.data;
+  let max = 1; for (let i = 3; i < d.length; i += 4) if (d[i] > max) max = d[i];
+  const ramp = [[62, 139, 255], [48, 196, 141], [242, 194, 48], [229, 72, 77]];
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3] / max;
+    if (a < 0.03) { d[i + 3] = 0; continue; }
+    const t = a * (ramp.length - 1), k = Math.min(ramp.length - 2, Math.floor(t)), f = t - k;
+    for (let c = 0; c < 3; c++) d[i + c] = ramp[k][c] + (ramp[k + 1][c] - ramp[k][c]) * f;
+    d[i + 3] = Math.round(70 + 170 * a);
+  }
+  ctx.clearRect(0, 0, W, H); ctx.putImageData(img, 0, 0);
+  return pts.length;
+};

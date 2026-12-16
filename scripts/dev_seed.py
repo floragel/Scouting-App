@@ -38,6 +38,26 @@ NUMBERS = [6622, 254, 118, 1114, 33, 2056, 1678, 5254, 3683, 4476, 6329, 7563, 3
 random.seed(6622)
 
 
+def _start(num, color):
+    # Each team has a favourite spot (+ jitter); blue starts on the other side of the field.
+    rnd = random.Random(num)
+    x, y = rnd.uniform(.12, .28), rnd.choice([.25, .5, .75])
+    x, y = x + random.uniform(-.02, .02), y + random.uniform(-.05, .05)
+    return {'x': round(1 - x if color == 'blue' else x, 3), 'y': round(1 - y if color == 'blue' else y, 3)}
+
+
+def _path(start, skill):
+    if random.random() > skill + .2:
+        return []
+    side = -1 if start['x'] > .5 else 1
+    pts, x, y = [], start['x'], start['y']
+    tx, ty = start['x'] + side * random.uniform(.12, .25), random.choice([.3, .5, .7])
+    for i in range(12):
+        f = (i + 1) / 12
+        pts.append({'x': round(x + (tx - x) * f, 3), 'y': round(y + (ty - y) * f + random.uniform(-.01, .01), 3)})
+    return [{'color': '#F2C230', 'points': pts}]
+
+
 def main():
     with app.app_context():
         if Team.query.filter_by(team_number=6622).first() and User.query.filter_by(email='admin@example.test').first():
@@ -121,7 +141,8 @@ def main():
                         passes_bump=random.random() < s, passes_trench=random.random() < s * .7,
                         endgame_climb=random.choices(['None', 'L1', 'L2', 'L3'], [1 - s, .3, s * .6, s * .5])[0],
                         notes=random.choice(['', '', 'Fast cycles', 'Defended well', 'Tipped once', 'Intake jammed in teleop', 'Great driver']),
-                        starting_position=json.dumps({'x': round(random.uniform(.1, .3), 2), 'y': round(random.uniform(.2, .8), 2)}),
+                        starting_position=json.dumps(start := _start(num, color)),
+                        auto_trajectory=json.dumps(_path(start, s)),
                         scouter_id=random.choice(scouts[:5]).id))
                     db.session.flush()
                     alliance_pts += services.estimated_points(MatchScoutData.query.order_by(MatchScoutData.id.desc()).first())

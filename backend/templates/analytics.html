@@ -53,6 +53,27 @@
   </section>
 </div>
 
+<section class="panel panel-pad mt-4" aria-labelledby="hm-title">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <div><h3 id="hm-title" class="font-display font-bold text-xl">Autonomous heatmap</h3>
+      <p class="text-sm text-muted">Where robots start and drive during auto. Red is busiest.</p></div>
+    <div class="flex flex-wrap gap-2 items-center">
+      <select id="hm-team" class="field !w-auto" aria-label="Team"><option value="">All teams</option></select>
+      <div class="seg" role="radiogroup" aria-label="Show">
+        <input type="radio" name="hm-mode" id="hm-both" value="both" checked><label for="hm-both" class="px-3">Both</label>
+        <input type="radio" name="hm-mode" id="hm-start" value="start"><label for="hm-start" class="px-3">Starts</label>
+        <input type="radio" name="hm-mode" id="hm-path" value="path"><label for="hm-path" class="px-3">Paths</label>
+      </div>
+      <label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" class="check" id="hm-fold" checked> One side</label>
+    </div>
+  </div>
+  <div class="relative w-full rounded-xl overflow-hidden bg-raised border border-line" style="aspect-ratio:2/1">
+    <img src="/shared_assets/auto_field_new.png" alt="" class="absolute inset-0 w-full h-full opacity-70">
+    <canvas id="hm" class="absolute inset-0 w-full h-full" role="img" aria-label="Heatmap of autonomous positions"></canvas>
+  </div>
+  <p class="text-xs text-muted mt-2" id="hm-count"></p>
+</section>
+
 <section class="panel mt-4" aria-labelledby="cmp-title">
   <div class="panel-pad pb-3 grid gap-3">
     <h3 id="cmp-title" class="font-display font-bold text-xl">Compare teams</h3>
@@ -176,6 +197,19 @@ if (STATS.length) {
     if (b) { cmp = cmp.filter((n) => n !== +b.dataset.rm); renderCompare(); }
   });
   renderCompare();
+
+  // Heatmap
+  const hmTeam = document.getElementById('hm-team');
+  hmTeam.insertAdjacentHTML('beforeend', played.slice().sort((a, b) => a.team_number - b.team_number).map((s) => `<option value="${s.team_number}">${s.team_number}${s.nickname ? ' · ' + esc(s.nickname) : ''}</option>`).join(''));
+  function drawHm() {
+    const t = hmTeam.value;
+    const rows = (t ? [byNum[t]] : played).flatMap((s) => s.matches || []);
+    const n = drawHeatmap(document.getElementById('hm'), rows, { mode: document.querySelector('input[name=hm-mode]:checked').value, fold: document.getElementById('hm-fold').checked });
+    document.getElementById('hm-count').textContent = n ? `${rows.length} match reports.` : 'No starting positions or paths recorded yet.';
+  }
+  [hmTeam, document.getElementById('hm-fold'), ...document.querySelectorAll('input[name=hm-mode]')].forEach((el) => el.addEventListener('change', drawHm));
+  let hmT; window.addEventListener('resize', () => { clearTimeout(hmT); hmT = setTimeout(drawHm, 150); });
+  drawHm();
 }
 </script>
 {% if current_user.is_admin %}
