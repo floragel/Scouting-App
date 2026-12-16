@@ -6,13 +6,14 @@ from .auth import auth_bp
 from .briefing import briefing_bp
 from .events import events_bp
 from .pages import pages_bp
+from .notify import notify_bp
 from .picklist import picklist_bp
 from .pwa import pwa_bp
 from .scouting import scouting_bp
 from .teams import teams_bp
 
 ALL_BLUEPRINTS = [pages_bp, auth_bp, admin_bp, events_bp, teams_bp, scouting_bp,
-                  assignments_bp, analytics_bp, picklist_bp, briefing_bp, pwa_bp]
+                  assignments_bp, analytics_bp, picklist_bp, briefing_bp, pwa_bp, notify_bp]
 
 
 def register_blueprints(app):

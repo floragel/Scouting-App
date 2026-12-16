@@ -51,6 +51,29 @@
       <div class="flex justify-end"><button class="btn btn-primary">Change password</button></div>
     </form>
 
+    {% if u.is_active_member %}
+    <section class="panel panel-pad grid gap-4" aria-labelledby="nt-h" id="notifications">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div><h3 id="nt-h" class="font-display font-bold text-xl">Notifications</h3>
+          <p class="text-sm text-muted max-w-md">Get warned before the matches you scout. On a phone, add the app to your home screen first so alerts arrive even when it is closed.</p></div>
+        <label class="flex items-center gap-3 font-semibold cursor-pointer"><input type="checkbox" class="check" id="nt-enabled"> On</label>
+      </div>
+      <div id="nt-options" class="grid gap-4 sm:grid-cols-2">
+        <div><p class="label">Warn me</p>
+          <div class="seg" role="radiogroup" aria-label="How long before a match" id="nt-lead"></div></div>
+        <div class="grid gap-2">
+          <label class="flex items-center gap-3"><input type="checkbox" class="check" id="nt-my_assignments"> My scouting assignments</label>
+          <label class="flex items-center gap-3"><input type="checkbox" class="check" id="nt-our_matches"> Our robot's matches</label>
+          {% if u.is_admin %}<label class="flex items-center gap-3"><input type="checkbox" class="check" id="nt-join_requests"> New join requests</label>{% endif %}
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-sm text-muted" id="nt-status"></p>
+        <button type="button" class="btn btn-secondary" id="nt-test"><span class="material-symbols-outlined">notifications_active</span>Send a test</button>
+      </div>
+    </section>
+    {% endif %}
+
     <section class="panel panel-pad grid sm:grid-cols-2 gap-4">
       <div><h3 class="font-display font-bold text-xl">Appearance</h3><p class="text-sm text-muted">Light theme is easier to read in bright venues.</p></div>
       <div class="flex gap-2 sm:justify-end items-center">
@@ -63,6 +86,51 @@
 {% endblock %}
 {% block scripts %}
 <script>
+(async () => {
+  const box = document.getElementById('notifications'); if (!box) return;
+  const status = document.getElementById('nt-status'), en = document.getElementById('nt-enabled');
+  let st;
+  try { st = await api('/api/notifications/settings'); } catch (err) { status.textContent = err.message; return; }
+  const kinds = ['my_assignments', 'our_matches', 'join_requests'];
+  document.getElementById('nt-lead').innerHTML = st.lead_choices.map((m) => `<input type="radio" name="nt-lead" id="lead-${m}" value="${m}"><label for="lead-${m}">${m} min</label>`).join('');
+  function paint() {
+    const p = st.prefs;
+    en.checked = p.enabled;
+    document.getElementById('nt-options').classList.toggle('opacity-50', !p.enabled);
+    kinds.forEach((k) => { const el = document.getElementById('nt-' + k); if (el) el.checked = p[k]; });
+    const r = document.getElementById('lead-' + p.lead_minutes); if (r) r.checked = true;
+    const perm = scoutNotify.supported() ? Notification.permission : 'unsupported';
+    status.textContent = perm === 'unsupported' ? 'This browser cannot show notifications.'
+      : perm === 'denied' ? 'Notifications are blocked for this site in your browser settings.'
+      : !p.enabled ? 'Off.'
+      : st.push.available && st.push.devices ? `On · push active on ${st.push.devices} device${st.push.devices > 1 ? 's' : ''}, even when the app is closed.`
+      : 'On · alerts arrive while the app is open or in the background.';
+    if (p.enabled) localStorage.setItem('scout.notify.on', '1'); else localStorage.removeItem('scout.notify.on');
+  }
+  async function save(patch) {
+    try { st = await api('/api/notifications/settings', 'PUT', patch); } catch (err) { toast(err.message, 'error'); }
+    paint();
+  }
+  en.addEventListener('change', async () => {
+    if (en.checked) {
+      if (!scoutNotify.supported()) { en.checked = false; return toast('This browser cannot show notifications', 'error'); }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { en.checked = false; paint(); return toast('Allow notifications in the browser prompt to turn them on', 'error'); }
+      await save({ enabled: true });
+      if (st.push.available) { try { await scoutNotify.subscribePush(st.push.public_key); st = await api('/api/notifications/settings'); paint(); } catch (_) { /* local alerts still work */ } }
+    } else {
+      await scoutNotify.unsubscribePush();
+      await save({ enabled: false });
+    }
+  });
+  kinds.forEach((k) => document.getElementById('nt-' + k)?.addEventListener('change', (e) => save({ [k]: e.target.checked })));
+  document.getElementById('nt-lead').addEventListener('change', (e) => save({ lead_minutes: +e.target.value }));
+  document.getElementById('nt-test').addEventListener('click', async () => {
+    try { const d = await api('/api/notifications/test', 'POST'); if (!d.pushed) await scoutNotify.show(d.item); else toast('Test sent to your devices', 'success'); }
+    catch (err) { toast(err.message, 'error'); }
+  });
+  paint();
+})();
 const original = {{ u.email|tojson }};
 const emailEl = document.getElementById('email');
 emailEl.addEventListener('input', () => document.getElementById('email-pw').classList.toggle('hidden', emailEl.value.trim().toLowerCase() === original));

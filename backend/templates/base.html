@@ -58,7 +58,7 @@
     <span class="material-symbols-outlined">{{ icon }}</span><span class="nav-label">{{ label }}</span>
   </a>
 {%- endmacro %}
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}" data-member="{{ '1' if current_user and current_user.is_active_member else '0' }}">
 <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] btn btn-primary">Skip to content</a>
 {% if u %}
 <div class="app-shell">

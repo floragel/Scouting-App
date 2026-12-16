@@ -334,3 +334,52 @@ window.drawHeatmap = function (canvas, matches, opts) {
   ctx.clearRect(0, 0, W, H); ctx.putImageData(img, 0, 0);
   return pts.length;
 };
+
+/* ─── Match notifications ───
+ * While the app is open (or in a background tab) it asks the server every minute what
+ * is due. Real Web Push (app closed) is handled by the service worker when configured. */
+window.scoutNotify = {
+  supported: () => 'Notification' in window && 'serviceWorker' in navigator,
+  on: () => localStorage.getItem('scout.notify.on') === '1',
+  async show(item) {
+    if (document.visibilityState === 'visible') {
+      window.toast(item.title + ' — ' + item.body);
+    }
+    if (window.scoutNotify.supported() && Notification.permission === 'granted') {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const opts = { body: item.body, tag: item.key, data: { url: item.url }, icon: '/static/pwa/icon-192.png' };
+      if (reg) reg.showNotification(item.title, opts); else new Notification(item.title, opts);
+    }
+  },
+  async poll() {
+    if (!window.scoutNotify.on() || !navigator.onLine) return;
+    try {
+      const r = await fetch('/api/notifications', { credentials: 'same-origin' });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (!d.enabled) { localStorage.removeItem('scout.notify.on'); return; }
+      for (const it of d.items) await window.scoutNotify.show(it);
+    } catch (_) { /* offline */ }
+  },
+  async subscribePush(publicKey) {
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg.pushManager || !publicKey) return false;
+    const b64 = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4); const raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map((c) => c.charCodeAt(0))); };
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
+    await window.api('/api/push/subscribe', 'POST', sub.toJSON());
+    return true;
+  },
+  async unsubscribePush() {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+    if (sub) { try { await window.api('/api/push/subscribe', 'DELETE', { endpoint: sub.endpoint }); } catch (_) {} await sub.unsubscribe(); }
+  },
+};
+if (document.body ? document.body.dataset.member === '1' : true) {
+  document.addEventListener('DOMContentLoaded', () => {
+    if (document.body.dataset.member !== '1') return;
+    window.scoutNotify.poll();
+    setInterval(window.scoutNotify.poll, 60000);
+  });
+}

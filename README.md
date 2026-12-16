@@ -37,6 +37,9 @@ cd backend && flask --app app.py create-admin
 | `ALLOWED_ORIGINS` | optional | Extra origins allowed to call the API (comma separated), e.g. the Capacitor app |
 | `SETUP_SECRET` | optional | Enables `/api/auth/setup-admin` for bootstrapping; remove it afterwards |
 | `FLASK_ENV` | optional | `production` turns on secure cookies and HSTS |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | for push | Web Push keys: `cd backend && flask --app app.py vapid-keys` |
+| `VAPID_SUBJECT` | for push | `mailto:` address push services can contact |
+| `CRON_SECRET` | for push | Secret the scheduler sends to `/api/cron/notify` |
 
 ## Deploying (Vercel or Render)
 
@@ -52,6 +55,17 @@ cd backend && flask --app app.py create-admin
 
 After a schema change: `flask --app app.py db migrate -m "what changed"`, review the file in
 `backend/migrations/versions/`, then `db upgrade`.
+
+## Notifications
+
+Each member turns notifications on in **Profile → Notifications** (match lead time 3–15 min,
+their assignments, our robot's matches, join requests for admins).
+
+- Without extra setup, alerts arrive while the app is open or in a background tab.
+- For alerts when the app is closed (Web Push), set the `VAPID_*` and `CRON_SECRET` variables, then
+  have something call `GET /api/cron/notify` with `Authorization: Bearer $CRON_SECRET` every few minutes.
+  `.github/workflows/notify-cron.yml` does it every 5 minutes once the repository secrets
+  `APP_URL` and `CRON_SECRET` exist. On iPhone, Web Push only works after “Add to Home Screen”.
 
 ## Mobile app (Capacitor)
 

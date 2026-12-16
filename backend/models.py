@@ -72,6 +72,7 @@ class User(db.Model):
     matches_scouted = db.Column(db.Integer, default=0)  # legacy, counts are computed live
     # Bumped on password change / reset: invalidates every other session.
     session_version = db.Column(db.Integer, default=0, nullable=False, server_default='0')
+    notify_prefs = db.Column(db.Text, nullable=True)   # JSON, see notifications.DEFAULT_PREFS
 
     # Partnership for "binômes"
     partner_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
@@ -433,3 +434,22 @@ class LivePresence(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     channel = db.Column(db.String(64), primary_key=True)
     seen_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class PushSubscription(db.Model):
+    """A browser/device registered for Web Push notifications."""
+    __tablename__ = 'push_subscription'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    endpoint = db.Column(db.Text, nullable=False, unique=True)
+    p256dh = db.Column(db.String(255), nullable=False)
+    auth = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class NotificationLog(db.Model):
+    """One row per notification already delivered, so nothing is sent twice."""
+    __tablename__ = 'notification_log'
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    key = db.Column(db.String(120), primary_key=True)
+    sent_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)

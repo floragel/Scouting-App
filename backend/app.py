@@ -243,6 +243,19 @@ def serve_shared_assets(filename):
 
 # ─── CLI ──────────────────────────────────────────────────────────────────
 
+@app.cli.command('vapid-keys')
+def vapid_keys_command():
+    """Generate the key pair for Web Push notifications (paste into your env vars)."""
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP256R1())
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=').decode()  # noqa: E731
+    pub = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    print('VAPID_PUBLIC_KEY=' + b64(pub))
+    print('VAPID_PRIVATE_KEY=' + b64(key.private_numbers().private_value.to_bytes(32, 'big')))
+
+
 @app.cli.command('create-admin')
 def create_admin_command():
     """Interactively create (or promote) an admin and their team."""
