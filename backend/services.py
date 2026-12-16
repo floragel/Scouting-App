@@ -11,13 +11,25 @@ SEASONS_BACK = 4
 
 
 def seasons():
+    """Selectable seasons, newest first. The next season shows up before its kickoff
+    (as a preview) so teams can read about it and prepare their scouting form."""
+    import seasons as season_info
     now = datetime.date.today().year
     top = max(now, frc_api.current_season() if frc_api.is_configured() else now)
-    return list(range(top, top - SEASONS_BACK, -1))
+    nxt = season_info.upcoming()
+    if nxt and nxt['year'] == top + 1:
+        top += 1
+    return list(range(top, top - SEASONS_BACK - (1 if nxt else 0), -1))
 
 
 def default_season():
-    return seasons()[0]
+    """Newest season that has started: a preview season is never the default."""
+    import seasons as season_info
+    all_ = seasons()
+    nxt = season_info.upcoming()
+    if nxt and all_[0] == nxt['year'] and len(all_) > 1:
+        return all_[1]
+    return all_[0]
 
 
 # ─── Scoping ──────────────────────────────────────────────────────────────

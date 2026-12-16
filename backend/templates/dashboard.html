@@ -16,6 +16,17 @@
   </div>
 </div>
 
+{% if upcoming and upcoming.days <= 60 %}
+<a href="/season?year={{ upcoming.year }}" class="kickoff-banner panel flex items-center gap-4 p-4 mb-4">
+  <span class="kickoff-days"><span class="stat-value text-4xl">{{ upcoming.days }}</span><span class="text-xs font-bold">{{ 'jours' if lang == 'fr' else 'days' }}</span></span>
+  <span class="min-w-0 flex-1">
+    <span class="font-display font-bold text-xl block"><span translate="no">{{ upcoming.game }}</span> · {{ upcoming.year }}</span>
+    <span class="text-sm text-muted block">{{ upcoming.game }} is revealed on January 9. The app is ready: read what is already known and prepare your scouting form.</span>
+  </span>
+  <span class="material-symbols-outlined text-muted">chevron_right</span>
+</a>
+{% endif %}
+
 <div class="grid gap-4 lg:grid-cols-3">
   <!-- Next assignment -->
   <section class="panel overflow-hidden lg:col-span-2" aria-labelledby="next-title">

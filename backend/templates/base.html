@@ -79,6 +79,7 @@
     {{ navlink('/rankings', 'leaderboard', 'Rankings') }}
     <div class="nav-group-title">Strategy</div>
     {{ navlink('/drive-team-briefing', 'sports_esports', 'Match briefing') }}
+    {{ navlink('/season', 'menu_book', 'Season rules') }}
     {{ navlink('/analytics', 'monitoring', 'Analytics', '/head-scout') }}
     {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{{ navlink('/quality', 'fact_check', 'Data quality') }}{{ navlink('/season-form', 'dynamic_form', 'Scouting form') }}{% endif %}
     <div class="nav-group-title">Team</div>
@@ -153,6 +154,7 @@
       <div class="grid grid-cols-1">
         {% if u.is_active_member %}
         {{ navlink('/drive-team-briefing', 'sports_esports', 'Match briefing') }}
+    {{ navlink('/season', 'menu_book', 'Season rules') }}
         {{ navlink('/analytics', 'monitoring', 'Analytics', '/head-scout') }}
         {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{{ navlink('/quality', 'fact_check', 'Data quality') }}{{ navlink('/season-form', 'dynamic_form', 'Scouting form') }}{% endif %}
         {{ navlink('/scouts', 'emoji_events', 'Scout leaderboard') }}

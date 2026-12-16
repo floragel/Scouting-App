@@ -13,7 +13,7 @@ pages_bp = Blueprint('pages', __name__)
 def _year():
     seasons = services.seasons()
     year = request.args.get('year', type=int)
-    return (year if year in seasons else seasons[0]), seasons
+    return (year if year in seasons else services.default_season()), seasons
 
 
 def _safe_next(target):
@@ -109,7 +109,9 @@ def dashboard_view():
     active_cut = utcnow().timestamp() - 600
     active_now = sum(1 for m in team_members if m.last_active and m.last_active.timestamp() >= active_cut)
 
-    return render_template('dashboard.html', seasons=seasons, selected_year=year, event=event,
+    import seasons as season_info
+    upcoming = season_info.upcoming()
+    return render_template('dashboard.html', seasons=seasons, selected_year=year, event=event, upcoming=upcoming,
                            assignments=pending, our_next=our_next, schedule=schedule, coverage=coverage,
                            my_matches=my_matches, my_pits=my_pits, active_now=active_now,
                            member_count=len(team_members))
@@ -321,6 +323,18 @@ def _form(kind, key=None):
     """The team's form for the season of this event / match key (default season otherwise)."""
     year = services.event_year(key.split('_')[0]) if key else None
     return season_config.get_config(current_user().team_id, year or services.default_season(), kind)
+
+
+@pages_bp.route('/season')
+@login_required
+def season_view():
+    import i18n
+    import seasons as season_info
+    year, seasons = _year()
+    lang = i18n.current_lang()
+    info = season_info.get(year, lang)
+    return render_template('season.html', seasons=seasons, selected_year=year, info=info,
+                           known=season_info.known_years(), upcoming=season_info.upcoming())
 
 
 @pages_bp.route('/season-form')

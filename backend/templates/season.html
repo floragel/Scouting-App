@@ -1,0 +1,174 @@
+{% extends 'base.html' %}
+{% block title %}Season rules{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3 mb-5">
+  <div class="min-w-0">
+    <h2 class="page-title">Season rules</h2>
+    <p class="text-muted">The game in short: what scores, what the scouts should watch.</p>
+  </div>
+  <nav class="seg" aria-label="Season">
+    {% for y in known|reverse %}<a href="?year={{ y }}" class="seg-item {% if y == selected_year %}is-on{% endif %}" {% if y == selected_year %}aria-current="page"{% endif %}>{{ y }}</a>{% endfor %}
+  </nav>
+</div>
+
+{% if not info %}
+<div class="panel empty">There is no rule summary for {{ selected_year }}.</div>
+{% else %}
+
+<section class="season-hero panel overflow-hidden mb-4">
+  <div class="panel-pad sm:p-6 grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
+    <div class="min-w-0">
+      <p class="text-muted font-semibold"><span>{{ selected_year }}</span> · <span translate="no">{{ info.game }}</span> <span class="text-sm">presented by</span> <span translate="no">{{ info.sponsor }}</span></p>
+      <h3 class="season-name" translate="no">{{ info.game }}</h3>
+      <p class="text-lg font-semibold mt-1">{{ info.tagline }}</p>
+      <p class="text-muted mt-2 max-w-[68ch]">{{ info.summary }}</p>
+    </div>
+    {% if info.status == 'preview' and upcoming and upcoming.year == selected_year %}
+    <div class="kickoff-clock" data-kickoff="{{ upcoming.iso }}" aria-live="polite">
+      <p class="text-sm text-muted font-semibold">Kickoff in</p>
+      <p class="stat-value text-5xl" data-left>{{ upcoming.days }} d</p>
+      <p class="text-sm text-muted" data-when></p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+{% if info.status == 'released' %}
+{% set total = info.timeline|sum(attribute='s') %}
+<section class="panel panel-pad mb-4" aria-labelledby="tl-title">
+  <div class="flex flex-wrap items-baseline justify-between gap-2">
+    <h3 id="tl-title" class="font-display font-bold text-xl">A match, second by second</h3>
+    <p class="text-sm text-muted"><span>{{ total // 60 }} min {{ total % 60 }} s</span></p>
+  </div>
+  <div class="match-tl mt-4" role="img" aria-label="Match timeline">
+    <div class="match-tl-row">
+      <span class="match-tl-label">Phase</span>
+      <div class="match-tl-track">{% for seg in info.timeline %}<span class="match-tl-seg is-phase" style="flex:{{ seg.s }}" title="{{ seg.name }} · {{ seg.s }} s"><b>{{ seg.name }}</b><i>{{ seg.s }} s</i></span>{% endfor %}</div>
+    </div>
+    <div class="match-tl-row">
+      <span class="match-tl-label">Hub of the auto winner</span>
+      <div class="match-tl-track">{% for seg in info.timeline %}<span class="match-tl-seg {% if seg.hub in ('both', 'a') %}is-on{% endif %}" style="flex:{{ seg.s }}"></span>{% endfor %}</div>
+    </div>
+    <div class="match-tl-row">
+      <span class="match-tl-label">Other hub</span>
+      <div class="match-tl-track">{% for seg in info.timeline %}<span class="match-tl-seg {% if seg.hub in ('both', 'b') %}is-on{% endif %}" style="flex:{{ seg.s }}"></span>{% endfor %}</div>
+    </div>
+  </div>
+  <p class="text-sm text-muted mt-3 max-w-[72ch]">{{ info.hub_rule }}</p>
+  <ul class="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 mt-4 text-sm">
+    {% for seg in info.timeline if seg.name in ('Auto', 'Shift 1', 'Endgame', 'Fin de match', 'Transition') %}
+    <li class="rounded-lg bg-raised p-3"><p class="font-bold">{{ seg.name }}</p><p class="text-muted">{{ seg.note }}</p></li>
+    {% endfor %}
+  </ul>
+</section>
+
+<div class="grid gap-4 lg:grid-cols-[3fr_2fr] mb-4">
+  <section class="panel panel-pad" aria-labelledby="pts-title">
+    <h3 id="pts-title" class="font-display font-bold text-xl mb-3">Points</h3>
+    <div class="table-wrap">
+      <table class="data-table w-full">
+        <thead><tr><th class="text-left">Action</th><th>Auto</th><th>Teleop</th><th class="text-left hidden sm:table-cell">Note</th></tr></thead>
+        <tbody>{% for r in info.scoring %}
+          <tr><td class="font-semibold">{{ r.what }}<span class="block text-xs text-muted sm:hidden">{{ r.note }}</span></td><td class="text-center stat-value text-2xl">{{ r.auto }}</td><td class="text-center stat-value text-2xl">{{ r.teleop }}</td><td class="text-sm text-muted hidden sm:table-cell">{{ r.note }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+  </section>
+  <section class="panel panel-pad" aria-labelledby="rp-title">
+    <h3 id="rp-title" class="font-display font-bold text-xl mb-3">Ranking points</h3>
+    <ul class="grid gap-2">{% for r in info.rp %}
+      <li class="flex items-center gap-3 rounded-lg bg-raised p-3"><span class="stat-value text-xl w-14 shrink-0">{{ r.value }}</span><span class="min-w-0"><span class="font-bold block" translate="no">{{ r.name }}</span><span class="text-sm text-muted">{{ r.desc }}</span></span></li>
+    {% endfor %}</ul>
+    <p class="text-xs text-muted mt-2">{{ info.rp_note }}</p>
+  </section>
+</div>
+
+<div class="grid gap-4 md:grid-cols-3 mb-4">
+  <section class="panel panel-pad"><h3 class="font-display font-bold text-xl mb-2">Field</h3>
+    <ul class="rule-list">{% for x in info.field %}<li>{{ x }}</li>{% endfor %}</ul></section>
+  <section class="panel panel-pad"><h3 class="font-display font-bold text-xl mb-2">Robot</h3>
+    <ul class="rule-list">{% for x in info.robot %}<li>{{ x }}</li>{% endfor %}</ul></section>
+  <section class="panel panel-pad"><h3 class="font-display font-bold text-xl mb-2">Penalties</h3>
+    <ul class="grid gap-2">{% for p in info.penalties %}
+      <li class="flex items-center gap-3"><span class="stat-value text-xl w-8 text-center shrink-0">{{ p.value }}</span><span class="min-w-0 text-sm"><b>{{ p.name }}</b> <span class="text-muted">{{ p.desc }}</span></span></li>
+    {% endfor %}</ul></section>
+</div>
+
+<section class="panel panel-pad mb-4 border-accent/40">
+  <h3 class="font-display font-bold text-xl mb-2 flex items-center gap-2"><span class="material-symbols-outlined text-accent">visibility</span>What scouts should watch</h3>
+  <ul class="rule-list">{% for x in info.scouting_tips %}<li>{{ x }}</li>{% endfor %}</ul>
+</section>
+
+{% else %}
+
+<div class="grid gap-4 lg:grid-cols-[3fr_2fr] mb-4">
+  <section class="panel panel-pad" aria-labelledby="dates-title">
+    <h3 id="dates-title" class="font-display font-bold text-xl mb-3">Season calendar</h3>
+    <ol class="season-dates">
+      {% for d in info.dates %}
+      <li data-date="{{ d.date }}"><time datetime="{{ d.date }}" data-fmt>{{ d.date }}</time><span>{{ d.what }}</span></li>
+      {% endfor %}
+    </ol>
+  </section>
+  <div class="grid gap-4 content-start">
+    <section class="panel panel-pad" aria-labelledby="known-title">
+      <h3 id="known-title" class="font-display font-bold text-xl mb-2">Already known</h3>
+      <ul class="rule-list">{% for k in info.known %}<li>{{ k.text }}{% if k.reported %} <span class="chip text-xs">unconfirmed</span>{% endif %}</li>{% endfor %}</ul>
+    </section>
+    <section class="panel panel-pad" aria-labelledby="unk-title">
+      <h3 id="unk-title" class="font-display font-bold text-xl mb-2">Revealed at kickoff</h3>
+      <ul class="flex flex-wrap gap-2">{% for u in info.unknown %}<li class="chip">{{ u }}</li>{% endfor %}</ul>
+    </section>
+  </div>
+</div>
+
+<div class="grid gap-4 md:grid-cols-2 mb-4">
+  <section class="panel panel-pad" aria-labelledby="ev-title">
+    <h3 id="ev-title" class="font-display font-bold text-xl mb-3">New and returning regionals</h3>
+    <ul class="grid gap-2">{% for e in info.new_events %}
+      <li class="flex items-center justify-between gap-3 rounded-lg bg-raised p-3"><span class="min-w-0"><span class="font-semibold block" translate="no">{{ e.name }}</span><span class="text-sm text-muted"><span translate="no">{{ e.where }}</span> · {{ e.note }}</span></span>{% if e.week %}<span class="chip shrink-0"><span>Week</span>&nbsp;{{ e.week }}</span>{% endif %}</li>
+    {% endfor %}</ul>
+    <p class="text-xs text-muted mt-2">Full list with dates on the Schedule page once The Blue Alliance publishes it.</p>
+  </section>
+  <section class="panel panel-pad border-accent/40" aria-labelledby="prep-title">
+    <h3 id="prep-title" class="font-display font-bold text-xl mb-3 flex items-center gap-2"><span class="material-symbols-outlined text-accent">checklist</span>Get the app ready</h3>
+    <ol class="prep-list">{% for x in info.prepare %}<li>{{ x }}</li>{% endfor %}</ol>
+    {% if current_user and current_user.is_admin %}<a href="/season-form?year={{ selected_year }}" class="btn btn-secondary mt-3"><span class="material-symbols-outlined">dynamic_form</span><span>Open the scouting form</span></a>{% endif %}
+  </section>
+</div>
+{% endif %}
+
+<p class="text-xs text-muted">Sources:
+  {% for name, url in info.sources %}<a class="underline" href="{{ url }}" target="_blank" rel="noopener" translate="no">{{ name }}</a>{% if not loop.last %} · {% endif %}{% endfor %}.
+  <span>Check the latest official manual and Team Updates before a competition.</span></p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const lang = document.documentElement.lang || 'en';
+  document.querySelectorAll('[data-fmt]').forEach((el) => {
+    const d = new Date(el.getAttribute('datetime') + 'T12:00:00');
+    el.textContent = d.toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' });
+  });
+  const today = new Date().toISOString().slice(0, 10);
+  let next = null;
+  document.querySelectorAll('.season-dates li').forEach((li) => {
+    if (li.dataset.date < today) li.classList.add('is-past');
+    else if (!next) { next = li; li.classList.add('is-next'); }
+  });
+  const clock = document.querySelector('.kickoff-clock');
+  if (!clock) return;
+  const at = new Date(clock.dataset.kickoff);
+  clock.querySelector('[data-when]').textContent = at.toLocaleString(lang, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const left = clock.querySelector('[data-left]');
+  const tick = () => {
+    const s = Math.max(0, Math.floor((at - Date.now()) / 1000));
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    left.textContent = d > 0 ? `${d} ${lang === 'fr' ? 'j' : 'd'} ${h} h` : `${h} h ${String(m).padStart(2, '0')} min`;
+  };
+  tick(); setInterval(tick, 30000);
+})();
+</script>
+{% endblock %}
