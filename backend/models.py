@@ -73,6 +73,7 @@ class User(db.Model):
     # Bumped on password change / reset: invalidates every other session.
     session_version = db.Column(db.Integer, default=0, nullable=False, server_default='0')
     notify_prefs = db.Column(db.Text, nullable=True)   # JSON, see notifications.DEFAULT_PREFS
+    language = db.Column(db.String(5), nullable=True)   # 'en' / 'fr'; None = browser default
 
     # Partnership for "binômes"
     partner_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)

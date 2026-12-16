@@ -20,6 +20,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 from flask_migrate import Migrate  # noqa: E402
 from werkzeug.exceptions import HTTPException  # noqa: E402
 
+import i18n  # noqa: E402
 from models import db, utcnow  # noqa: E402
 from routes import register_blueprints  # noqa: E402
 from security import current_user  # noqa: E402
@@ -134,15 +135,13 @@ def touch_last_active():
 
 CSP = "; ".join([
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com"
-    " https://translate.google.com https://translate.googleapis.com https://translate-pa.googleapis.com",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.gstatic.com https://translate.googleapis.com",
+    "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https://res.cloudinary.com https://www.thebluealliance.com https://*.githubusercontent.com"
-    " https://www.gstatic.com https://translate.google.com https://translate.googleapis.com https://fonts.gstatic.com",
-    "connect-src 'self' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com https://fonts.gstatic.com"
-    " https://translate.googleapis.com https://translate-pa.googleapis.com",
-    "frame-src https://translate.google.com https://translate.googleapis.com",
+    " https://fonts.gstatic.com",
+    "connect-src 'self' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com https://fonts.gstatic.com",
+    "frame-src 'none'",
     "media-src 'self' blob:",
     "worker-src 'self'",
     "frame-ancestors 'none'",
@@ -191,7 +190,44 @@ app.config['ASSET_VERSION'] = ASSET_VERSION
 
 @app.context_processor
 def inject_globals():
-    return {'app_version': ASSET_VERSION, 'current_user': current_user()}
+    return {'app_version': ASSET_VERSION, 'current_user': current_user(), 'lang': i18n.current_lang(),
+            'i18n_version': i18n.BUNDLE_VERSION, 'languages': i18n.LANGS}
+
+
+@app.after_request
+def translate_page(response):
+    """French users get every HTML page already translated (see i18n.py)."""
+    if response.mimetype != 'text/html' or response.direct_passthrough or response.status_code == 304:
+        return response
+    lang = i18n.current_lang()
+    if lang != i18n.DEFAULT:
+        response.set_data(i18n.translate_html(response.get_data(as_text=True), lang))
+    response.headers['Content-Language'] = lang
+    response.vary.add('Cookie')
+    return response
+
+
+@app.route('/i18n.js')
+def i18n_bundle():
+    lang = request.args.get('lang', i18n.DEFAULT)
+    resp = app.response_class(i18n.client_bundle(lang if lang in i18n.LANGS else i18n.DEFAULT),
+                              mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable' if request.args.get('v') else 'no-cache'
+    return resp
+
+
+@app.route('/api/language', methods=['POST'])
+def set_language():
+    lang = (request.get_json(silent=True) or {}).get('lang')
+    if lang not in i18n.LANGS:
+        return jsonify({'error': 'Unknown language'}), 400
+    user = current_user()
+    if user is not None:
+        user.language = lang
+        db.session.commit()
+    resp = jsonify({'lang': lang})
+    resp.set_cookie(i18n.COOKIE, lang, max_age=365 * 86400, samesite='Lax', secure=IS_PRODUCTION)
+    return resp
 
 
 # ─── Errors ───────────────────────────────────────────────────────────────

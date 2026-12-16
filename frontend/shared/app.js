@@ -1,4 +1,70 @@
 /* StanRobotix Scouting — shared client helpers (loaded on every page). */
+/* ─── Interface language ───
+ * French pages arrive already translated by the server (backend/i18n.py). This part
+ * translates what scripts render afterwards (lists, toasts, dialogs) with the same
+ * dictionary, loaded from /i18n.js only for French users. window.t() is safe to call
+ * in English too: it then returns the text unchanged. */
+(function () {
+  const I = window.I18N || null;
+  const PAT = I ? I.p.map(([src, fr]) => [new RegExp(src, 's'), fr]) : [];
+  window.t = function (text, depth) {
+    if (!I || text === null || text === undefined || (depth || 0) > 2) return text;
+    const raw = String(text), key = raw.replace(/\s+/g, ' ').trim();
+    if (!key) return raw;
+    let out = I.d[key];
+    if (out === undefined) {
+      for (const [rx, fr] of PAT) {
+        const m = key.match(rx);
+        if (m) { out = fr.replace(/\{(\d)\}/g, (_, i) => { const g = m[+i + 1]; return window.t(g, (depth || 0) + 1); }); break; }
+      }
+    }
+    if (out === undefined || out === key) return raw;
+    return raw.slice(0, raw.length - raw.trimStart().length) + out + raw.slice(raw.trimEnd().length);
+  };
+  window.setLanguage = async function (lang) {
+    try { await fetch('/api/language', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang }) }); } catch (_) { /* offline: cookie unchanged */ }
+    location.reload();
+  };
+  if (!I) return;
+
+  const SKIP = 'script,style,textarea,code,[translate="no"],.material-symbols-outlined,[contenteditable="true"]';
+  const ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
+  const done = new WeakSet();
+  function textNode(n) {
+    if (done.has(n)) { done.delete(n); return; }
+    const p = n.parentElement;
+    if (!p || p.closest(SKIP)) return;
+    const v = n.nodeValue, out = window.t(v);
+    if (out !== v) { done.add(n); n.nodeValue = out; }
+  }
+  function element(el) {
+    if (el.closest(SKIP)) return;
+    ATTRS.forEach((a) => {
+      const v = el.getAttribute(a);
+      if (v) { const out = window.t(v); if (out !== v) el.setAttribute(a, out); }
+    });
+  }
+  function walk(root) {
+    if (root.nodeType === 3) return textNode(root);
+    if (root.nodeType !== 1) return;
+    element(root);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) { const n = w.currentNode; if (n.nodeType === 3) textNode(n); else element(n); }
+  }
+  const mo = new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.type === 'childList') r.addedNodes.forEach(walk);
+      else if (r.type === 'characterData') textNode(r.target);
+      else if (r.type === 'attributes') element(r.target);
+    }
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    walk(document.body);   // what page scripts rendered while the page loaded
+    mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  });
+  ['confirm', 'alert', 'prompt'].forEach((f) => { const orig = window[f].bind(window); window[f] = (msg, ...rest) => orig(window.t(msg), ...rest); });
+})();
+
 (function () {
   'use strict';
 
@@ -172,7 +238,7 @@
 
   window.fmtTime = function (unix) {
     if (!unix) return 'TBD';
-    return new Date(unix * 1000).toLocaleTimeString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+    return new Date(unix * 1000).toLocaleTimeString(document.documentElement.lang || undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   };
 
   // ─── Online / offline state ───

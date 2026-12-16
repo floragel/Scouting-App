@@ -65,6 +65,19 @@ and yes/no questions can be worth points too, so predictions and data quality ke
 Answers are kept in `extra_json`, work offline and over QR, appear on team pages and get one column
 each in the CSV export (`?year=`). “Start from the previous season” copies last year's form.
 
+## English / French
+
+The interface is available in English and French (button in the sidebar, the “More” menu, the
+profile and the sign-in page). The choice is saved on the account; before signing in it follows
+the browser language. Pages are translated on the server before they are sent and the browser
+translates what scripts render later with the same dictionary, so nothing goes to an outside
+service and team names and notes are never altered.
+
+Strings live in `backend/i18n_fr.py` (exact strings, plus patterns such as `Saved {0} by {1}` for
+text with numbers or names). After adding UI text, run `venv/bin/python scripts/i18n_audit.py`
+against the dev database to list what is still English. Add `translate="no"` to an element to keep
+its text as is.
+
 ## Notifications
 
 Each member turns notifications on in **Profile → Notifications** (match lead time 3–15 min,
@@ -113,6 +126,6 @@ backend/
   routes/           Blueprints: pages, auth, admin, scouting, assignments, teams, analytics, picklist, briefing, pwa
   templates/        Jinja pages (all extend base.html)
   migrations/       Alembic migrations
-frontend/shared/    app.css (design system), app.js (helpers, offline queue), translator.js, field image
+frontend/shared/    app.css (design system), app.js (helpers, offline queue, translation runtime), field image
 scripts/dev_seed.py Local demo data
 ```

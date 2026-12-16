@@ -46,7 +46,7 @@
       <div><label class="label" for="motor_count">How many</label>
         <div class="num-field"><button type="button" data-step="motor_count" data-by="-1" aria-label="Fewer">−</button><input id="motor_count" name="motor_count" class="field" inputmode="numeric" value="4"><button type="button" data-step="motor_count" data-by="1" aria-label="More">+</button></div></div>
     </div>
-    <div class="grid gap-4" data-cf-phase="robot"></div>
+    <div class="grid grid-cols-1 gap-4" data-cf-phase="robot"></div>
     <div class="grid grid-cols-3 gap-3">
       <div><label class="label" for="weight">Weight (lb)</label><input id="weight" name="weight" class="field" inputmode="decimal" placeholder="115"></div>
       <div><label class="label" for="dim_l">Length (in)</label><input id="dim_l" name="dim_l" class="field" inputmode="decimal" placeholder="28"></div>
@@ -73,7 +73,7 @@
       </div></div>
     <div><p class="label">Shoots from</p>
       <div class="seg" role="radiogroup" aria-label="Scoring range">
-        {% for v, l in [('Low', 'Close'), ('High', 'Far'), ('Both', 'Both'), ('None', 'Doesn’t')] %}<input type="radio" name="scoring_pref" id="sp-{{ v }}" value="{{ v }}" {% if v == 'Both' %}checked{% endif %}><label for="sp-{{ v }}">{{ l }}</label>{% endfor %}
+        {% for v, l in [('Low', 'Close range'), ('High', 'Long range'), ('Both', 'Both'), ('None', 'Doesn’t')] %}<input type="radio" name="scoring_pref" id="sp-{{ v }}" value="{{ v }}" {% if v == 'Both' %}checked{% endif %}><label for="sp-{{ v }}">{{ l }}</label>{% endfor %}
       </div></div>
     <div><p class="label">Highest tower climb</p>
       <div class="seg" role="radiogroup" aria-label="Climb level">
@@ -89,11 +89,11 @@
 
   <section class="panel panel-pad grid gap-4 content-start hidden" aria-labelledby="cf-auto-h" data-cf-section>
     <h3 id="cf-auto-h" class="font-display font-bold text-2xl">Autonomous</h3>
-    <div class="grid gap-4" data-cf-phase="auto"></div>
+    <div class="grid grid-cols-1 gap-4" data-cf-phase="auto"></div>
   </section>
   <section class="panel panel-pad grid gap-4 content-start hidden" aria-labelledby="cf-strat-h" data-cf-section>
     <h3 id="cf-strat-h" class="font-display font-bold text-2xl">Strategy</h3>
-    <div class="grid gap-4" data-cf-phase="strategy"></div>
+    <div class="grid grid-cols-1 gap-4" data-cf-phase="strategy"></div>
   </section>
 
   <section class="panel panel-pad lg:col-span-2">

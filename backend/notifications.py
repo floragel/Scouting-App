@@ -12,6 +12,7 @@ import os
 import time
 
 import frc_api
+import i18n
 import services
 from models import NotificationLog, PushSubscription, ScoutAssignment, User, db, utcnow
 
@@ -74,8 +75,9 @@ def due_for(user, now=None):
         fresh = [a for a in pending if a.created_at and (utcnow() - a.created_at).total_seconds() < 7200]
         if len(fresh) == 1:
             a = fresh[0]
-            what = f'{a.match_label} · team {a.team_key[3:]}' if a.assignment_type == 'Match' else f'pit of team {a.team_key[3:]}'
-            out.append({'key': f'new:{a.id}', 'title': 'New scouting assignment', 'body': f'You were assigned {what}.',
+            body = (f'You were assigned {a.match_label} · team {a.team_key[3:]}.' if a.assignment_type == 'Match'
+                    else f'You were assigned the pit of team {a.team_key[3:]}.')
+            out.append({'key': f'new:{a.id}', 'title': 'New scouting assignment', 'body': body,
                         'url': f'/match-scout/{a.id}' if a.assignment_type == 'Match' else f'/pit-scout/{a.id}'})
         elif fresh:   # one grouped alert after a bulk auto-assign
             out.append({'key': f'new:batch:{max(a.id for a in fresh)}', 'title': f'{len(fresh)} new scouting assignments',
@@ -104,6 +106,9 @@ def due_for(user, now=None):
         for r in User.query.filter_by(team_id=user.team_id, status='pending').all():
             out.append({'key': f'join:{r.id}', 'title': 'New join request', 'body': f'{r.name} wants to join the team.',
                         'url': '/admin-hub'})
+    lang = user.language if user.language in i18n.LANGS else i18n.DEFAULT
+    for item in out:
+        item['title'], item['body'] = i18n.t(item['title'], lang), i18n.t(item['body'], lang)
     return out
 
 

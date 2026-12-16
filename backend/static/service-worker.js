@@ -13,7 +13,6 @@ const PRECACHE = [
   '/offline',
   '/shared_assets/app.css?v=__ASSET_VERSION__',
   '/shared_assets/app.js?v=__ASSET_VERSION__',
-  '/shared_assets/translator.js?v=__ASSET_VERSION__',
   '/shared_assets/auto_field_new.png',
   '/static/pwa/icon-192.png',
   '/manifest.json',

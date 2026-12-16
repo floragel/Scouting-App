@@ -75,13 +75,13 @@ async function loadBriefing() {
           <p class="text-muted">${us.color === 'neutral' ? 'We are not in this match' : 'We are ' + us.color}</p>
         </div>
         <div class="mt-4 grid grid-cols-[auto_1fr_auto] items-center gap-3">
-          <div class="text-center"><p class="stat-value text-${usColor}">${win}%</p><p class="text-xs text-muted">${us.color === 'neutral' ? 'Red' : 'Our'} win chance</p></div>
+          <div class="text-center"><p class="stat-value text-${usColor}">${win}%</p><p class="text-xs text-muted">${us.color === 'neutral' ? 'Red win chance' : 'Our win chance'}</p></div>
           <div class="h-4 rounded-full overflow-hidden flex bg-raised" role="img" aria-label="Win chance ${win}%">
             <span class="bg-${usColor}" style="width:${win}%"></span><span class="bg-${them.color}" style="width:${100 - win}%"></span></div>
           <div class="text-center"><p class="stat-value text-${them.color}">${100 - win}%</p><p class="text-xs text-muted">${us.color === 'neutral' ? 'Blue' : 'Them'}</p></div>
         </div>
-        <p class="text-sm text-muted mt-2">Predicted points ${Math.round(usPred.expected)} (±${Math.round(usPred.spread)}) vs ${Math.round(themPred.expected)} (±${Math.round(themPred.spread)}) from our scouting.
-          ${P.confidence === 'high' ? '' : '<strong>Rough estimate:</strong> some robots have little or no data. '}Climb rate: us ${us.totals.climb_avg}% · them ${them.totals.climb_avg}%.</p>
+        <p class="text-sm text-muted mt-2"><span>Predicted points ${Math.round(usPred.expected)} (±${Math.round(usPred.spread)}) vs ${Math.round(themPred.expected)} (±${Math.round(themPred.spread)}) from our scouting.</span>
+          ${P.confidence === 'high' ? '' : '<strong>Rough estimate:</strong> <span>some robots have little or no data.</span>'} <span>Climb rate: us ${us.totals.climb_avg}% · them ${them.totals.climb_avg}%.</span></p>
       </section>
       <div class="grid md:grid-cols-2 gap-4">
         <section><h4 class="font-display font-bold text-xl mb-2 text-${usColor}">${us.color === 'neutral' ? 'Red alliance' : 'Our alliance'}</h4><div class="grid gap-3">${us.teams.map((t) => teamCard(t, usColor)).join('')}</div></section>

@@ -41,7 +41,8 @@ def notification_settings():
 @member_required
 def test_notification():
     user = current_user()
-    item = {'key': 'test', 'title': 'Notifications work', 'body': 'You will be warned before your matches.', 'url': '/dashboard'}
+    import i18n
+    item = {'key': 'test', 'title': i18n.t('Notifications work'), 'body': i18n.t('You will be warned before your matches.'), 'url': '/dashboard'}
     pushed = 0
     if notifications.push_enabled():
         for sub in PushSubscription.query.filter_by(user_id=user.id).all():

@@ -14,7 +14,7 @@
   </div>
 </div>
 <p class="text-sm text-muted mb-3" id="mode-help">Score = auto × 2.5 + teleop × 1.5 + accuracy × 2 + climb level × 4 − spread × 0.5.</p>
-<ol id="list" class="grid gap-2"></ol>
+<ol id="list" class="grid grid-cols-1 gap-2"></ol>
 <div id="empty" class="hidden panel empty"><span class="material-symbols-outlined">format_list_numbered</span>No teams yet. Pick the active event in the Admin hub and scout some matches.</div>
 
 <div id="note-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="note-title">
@@ -56,7 +56,7 @@ function render() {
       <a href="/teams-dir?team=${n}" class="bumper text-lg ${picked ? 'line-through' : ''}">${n}</a>
       <div class="min-w-0 flex-1">
         <p class="font-semibold truncate ${picked ? 'line-through' : ''}">${esc(r.nickname || '')}</p>
-        <p class="text-sm text-muted truncate">${r.match_count ? `Auto ${r.auto_balls_avg} · Teleop ${r.teleop_balls_avg} · Climb ${Math.round(r.climb_rate)}% · ${r.match_count} m` : 'Not scouted yet'}${r.pit ? ' · ' + esc(r.pit.drivetrain || '') : ''}</p>
+        <p class="text-sm text-muted truncate">${r.match_count ? `${t('Auto')} ${r.auto_balls_avg} · ${t('Teleop')} ${r.teleop_balls_avg} · ${t('Climb')} ${Math.round(r.climb_rate)}% · ${r.match_count} m` : 'Not scouted yet'}${r.pit ? ' · ' + esc(r.pit.drivetrain || '') : ''}</p>
         ${note ? `<p class="text-sm mt-0.5 text-accent-ink truncate">“${esc(note)}”</p>` : ''}
       </div>
       <span class="hidden sm:block font-display font-bold text-xl w-14 text-right">${r.power_score ? r.power_score.toFixed(1) : '—'}</span>
@@ -68,7 +68,7 @@ function render() {
 }
 
 function setSaved(d) {
-  document.getElementById('saved').textContent = d && d.updated_at ? `Saved ${new Date(d.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${d.updated_by ? ' by ' + d.updated_by : ''}` : 'Not saved yet';
+  document.getElementById('saved').textContent = d && d.updated_at ? `Saved ${new Date(d.updated_at).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' })}${d.updated_by ? ' by ' + d.updated_by : ''}` : 'Not saved yet';
 }
 
 // ── Live sync ──

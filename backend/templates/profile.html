@@ -75,6 +75,13 @@
     {% endif %}
 
     <section class="panel panel-pad grid sm:grid-cols-2 gap-4">
+      <div><h3 class="font-display font-bold text-xl">Language</h3><p class="text-sm text-muted">Interface language. Team names and notes stay as written.</p></div>
+      <div class="seg sm:justify-self-end sm:min-w-[260px]" role="radiogroup" aria-label="Language" translate="no">
+        {% for code, name in languages.items() %}<input type="radio" name="ui-lang" id="lang-{{ code }}" value="{{ code }}" {% if code == lang %}checked{% endif %} onchange="setLanguage(this.value)"><label for="lang-{{ code }}" lang="{{ code }}">{{ name }}</label>{% endfor %}
+      </div>
+    </section>
+
+    <section class="panel panel-pad grid sm:grid-cols-2 gap-4">
       <div><h3 class="font-display font-bold text-xl">Appearance</h3><p class="text-sm text-muted">Light theme is easier to read in bright venues.</p></div>
       <div class="flex gap-2 sm:justify-end items-center">
         <button class="btn btn-secondary" onclick="setTheme('dark')"><span class="material-symbols-outlined">dark_mode</span>Dark</button>

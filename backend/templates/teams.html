@@ -173,7 +173,7 @@ function drawRadar(pp) {
   const c = (v) => `rgb(${css.getPropertyValue(v).trim().replace(/ /g, ',')})`;
   radar = new Chart(document.getElementById('radar'), {
     type: 'radar',
-    data: { labels: ['Auto', 'Teleop', 'Intake', 'Accuracy', 'Climb'],
+    data: { labels: ['Auto', 'Teleop', 'Intake', 'Accuracy', 'Climb'].map(t),
       datasets: [{ data: [pp.auto, pp.teleop, pp.speed, pp.accuracy, pp.climb].map((v) => Math.round(v)),
         backgroundColor: 'rgba(242,194,48,.2)', borderColor: '#F2C230', pointBackgroundColor: '#F2C230', borderWidth: 2 }] },
     options: { maintainAspectRatio: false, plugins: { legend: { display: false } },

@@ -136,9 +136,9 @@ if (STATS.length) {
       type: 'bar',
       data: { labels: top.map((s) => String(s.team_number)),
         datasets: key === 'power_score'
-          ? [{ label: 'Power score', data: top.map((s) => s.power_score), backgroundColor: '#F2C230', borderRadius: 4 }]
-          : [{ label: 'Auto', data: top.map((s) => s.auto_balls_avg), backgroundColor: '#F2C230', borderRadius: 4 },
-             { label: 'Teleop', data: top.map((s) => s.teleop_balls_avg), backgroundColor: chartColor('--c-blue'), borderRadius: 4 }] },
+          ? [{ label: t('Power score'), data: top.map((s) => s.power_score), backgroundColor: '#F2C230', borderRadius: 4 }]
+          : [{ label: t('Auto'), data: top.map((s) => s.auto_balls_avg), backgroundColor: '#F2C230', borderRadius: 4 },
+             { label: t('Teleop'), data: top.map((s) => s.teleop_balls_avg), backgroundColor: chartColor('--c-blue'), borderRadius: 4 }] },
       options: { indexAxis: 'y', maintainAspectRatio: false, onClick: (e, el) => el.length && openTeam(top[el[0].index].team_number),
         plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 12 } },
           tooltip: { callbacks: { title: (it) => { const s = top[it[0].dataIndex]; return s.team_number + (s.nickname ? ' · ' + s.nickname : ''); } } } },
@@ -156,8 +156,8 @@ if (STATS.length) {
       backgroundColor: 'rgba(242,194,48,.75)', borderColor: '#F2C230', pointRadius: (c) => 4 + Math.min(6, (c.raw?.c || 0)), pointHoverRadius: 10 }] },
     options: { maintainAspectRatio: false, onClick: (e, el) => el.length && openTeam(multi[el[0].index].team_number),
       plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.raw.n}${c.raw.nick ? ' · ' + c.raw.nick : ''}: ${c.raw.x} avg, ±${c.raw.y} (${c.raw.c} matches)` } } },
-      scales: { x: { title: { display: true, text: 'Average fuel per match' }, grid: { color: grid } },
-        y: { title: { display: true, text: 'Variation (std. dev.)' }, grid: { color: grid }, beginAtZero: true } } },
+      scales: { x: { title: { display: true, text: t('Average fuel per match') }, grid: { color: grid } },
+        y: { title: { display: true, text: t('Variation (std. dev.)') }, grid: { color: grid }, beginAtZero: true } } },
   });
 
   // Compare

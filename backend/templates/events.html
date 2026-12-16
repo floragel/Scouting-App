@@ -34,7 +34,7 @@ function fmtRange(a, b) {
   if (!a) return 'Dates TBD';
   const o = { month: 'short', day: 'numeric' };
   const s = new Date(a + 'T12:00:00'), e = new Date((b || a) + 'T12:00:00');
-  return s.toLocaleDateString(undefined, o) + (b && b !== a ? ' – ' + e.toLocaleDateString(undefined, o) : '');
+  return s.toLocaleDateString(document.documentElement.lang, o) + (b && b !== a ? ' – ' + e.toLocaleDateString(document.documentElement.lang, o) : '');
 }
 function render() {
   const q = document.getElementById('q').value.trim().toLowerCase();

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="{{ lang }}" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -46,8 +46,8 @@
     };
   </script>
   <link rel="stylesheet" href="/shared_assets/app.css?v={{ app_version }}">
+  {% if lang != 'en' %}<script src="/i18n.js?lang={{ lang }}&amp;v={{ i18n_version }}"></script>{% endif %}
   <script src="/shared_assets/app.js?v={{ app_version }}"></script>
-  <script src="/shared_assets/translator.js?v={{ app_version }}"></script>
   {% block head %}{% endblock %}
 </head>
 {% set u = current_user %}
@@ -91,6 +91,9 @@
     <div class="mt-auto pt-4 flex flex-col gap-1">
       <button type="button" class="nav-link" onclick="toggleTheme()" title="Switch theme">
         <span class="material-symbols-outlined" data-theme-icon>light_mode</span><span class="nav-label">Theme</span>
+      </button>
+      <button type="button" class="nav-link" onclick="setLanguage('{{ 'en' if lang == 'fr' else 'fr' }}')" title="{{ 'English' if lang == 'fr' else 'Français' }}" lang="{{ 'en' if lang == 'fr' else 'fr' }}" translate="no">
+        <span class="material-symbols-outlined">translate</span><span class="nav-label">{{ 'English' if lang == 'fr' else 'Français' }}</span>
       </button>
       <a href="/profile" class="nav-link" {% if path.startswith('/profile') %}aria-current="page"{% endif %} title="Profile">
         {% if u.profile_picture %}<img src="{{ u.profile_picture }}" alt="" class="size-7 rounded-full object-cover shrink-0">{% else %}<span class="size-7 rounded-full bg-raised border border-line grid place-items-center text-xs font-bold shrink-0">{{ u.initials }}</span>{% endif %}
@@ -158,9 +161,7 @@
         {% endif %}
         {{ navlink('/profile', 'person', 'Profile') }}
         <button type="button" class="nav-link" onclick="toggleTheme()"><span class="material-symbols-outlined" data-theme-icon>light_mode</span><span>Light / dark theme</span></button>
-        <label class="nav-link"><span class="material-symbols-outlined">translate</span>
-          <select class="bg-transparent border-0 p-0 font-semibold focus:ring-0 flex-1" onchange="changeLanguage(this.value)" aria-label="Language" id="lang-select"></select>
-        </label>
+        <button type="button" class="nav-link" onclick="setLanguage('{{ 'en' if lang == 'fr' else 'fr' }}')" lang="{{ 'en' if lang == 'fr' else 'fr' }}" translate="no"><span class="material-symbols-outlined">translate</span><span>{{ 'English' if lang == 'fr' else 'Français' }}</span></button>
         <button type="button" class="nav-link text-red" onclick="logout()"><span class="material-symbols-outlined">logout</span><span>Sign out</span></button>
       </div>
     </div>
@@ -172,13 +173,6 @@
 <script>
   (function () {
     setTheme(document.documentElement.dataset.theme || 'dark');
-    var sel = document.getElementById('lang-select');
-    if (sel && window.SCOUT_LANGS) {
-      Object.keys(SCOUT_LANGS).forEach(function (k) {
-        var o = document.createElement('option'); o.value = k; o.textContent = SCOUT_LANGS[k];
-        if (k === window.currentLanguage) o.selected = true; sel.appendChild(o);
-      });
-    }
   })();
 </script>
 {% block scripts %}{% endblock %}

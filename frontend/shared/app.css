@@ -251,8 +251,6 @@ body.is-offline .offline-pill { display: inline-flex; }
 .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
 .scrollbar-thin::-webkit-scrollbar-thumb { background: rgb(var(--c-line)); border-radius: 6px; }
 
-/* Google Translate cleanup */
-.goog-te-banner-frame, .goog-te-gadget-icon, #google_translate_element, .goog-tooltip, .skiptranslate iframe { display: none !important; }
 body { top: 0 !important; }
 .goog-text-highlight { background: transparent !important; box-shadow: none !important; }
 
