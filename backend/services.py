@@ -198,9 +198,10 @@ def team_stats(matches, pits=None):
             'nickname': m.team.nickname if m.team else None,
             'match_count': 0, 'auto_scored': [], 'auto_shot': [], 'teleop_shot': [],
             'accuracy': [], 'intake': [], 'climbs': 0, 'climb_pts': 0, 'auto_climbs': 0,
-            'bump': 0, 'trench': 0, 'matches': [], 'pit': None,
+            'bump': 0, 'trench': 0, 'matches': [], 'pit': None, 'points': [],
         })
         s['match_count'] += 1
+        s['points'].append(estimated_points(m))
         s['auto_scored'].append(m.auto_balls_scored or 0)
         s['auto_shot'].append(m.auto_balls_shot or 0)
         s['teleop_shot'].append(m.teleop_balls_shot or 0)
@@ -222,6 +223,7 @@ def team_stats(matches, pits=None):
             'tele': m.teleop_balls_shot or 0,
             'accuracy': m.teleop_shooter_accuracy or 0,
             'climb': m.endgame_climb or 'None',
+            'points': s['points'][-1],
             'notes': m.notes or '',
             'scouter': m.scouter.name if m.scouter else None,
             'starting_position': m.starting_position or 'None',
@@ -254,6 +256,8 @@ def team_stats(matches, pits=None):
             'trench_rate': round(100 * s['trench'] / n, 1),
             # Recent form: average of the last 3 matches vs overall
             'recent_total_avg': round(sum(totals[-3:]) / len(totals[-3:]), 2) if totals else 0,
+            'points_avg': round(sum(s['points']) / n, 1),
+            'points_stdev': round(_stdev(s['points']), 1),
             'matches': sorted(s['matches'], key=lambda x: x['number']),
             'pit': None,
         }
@@ -264,7 +268,7 @@ def team_stats(matches, pits=None):
             'auto_balls_avg': 0, 'teleop_balls_avg': 0, 'total_avg': 0, 'total_stdev': 0,
             'max_total': 0, 'accuracy_avg': 0, 'intake_avg': 0, 'auto_accuracy_pct': None,
             'climb_rate': 0, 'climb_points_avg': 0, 'auto_climb_rate': 0, 'bump_rate': 0,
-            'trench_rate': 0, 'recent_total_avg': 0, 'matches': [], 'pit': None,
+            'trench_rate': 0, 'recent_total_avg': 0, 'points_avg': 0, 'points_stdev': 0, 'matches': [], 'pit': None,
         })
         entry['pit'] = {
             'drivetrain': p.drivetrain_type, 'motors': p.motor_type, 'motor_count': p.motor_count,
@@ -425,3 +429,87 @@ def quality_report(user, event):
             'bias': round(bias, 3),
         },
     }
+
+
+# ─── Match prediction ─────────────────────────────────────────────────────
+
+def _phi(x):
+    import math
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def predict_alliances(red, blue, stats, our_number=None):
+    """Predict an alliance matchup from scouted points (mean + spread per robot).
+
+    Teams without match data count as an average robot of the event with a wide spread.
+    Returns predicted scores in official-score units when a bias is supplied by the caller.
+    """
+    played = [s for s in stats.values() if s.get('match_count')]
+    avg_pts = sum(s['points_avg'] for s in played) / len(played) if played else 20.0
+    avg_sd = sum(s['points_stdev'] for s in played) / len(played) if played else 10.0
+
+    def side(teams):
+        mean = var = 0.0
+        robots = []
+        for t in teams:
+            st = stats.get(int(t))
+            known = bool(st and st.get('match_count'))
+            m = st['points_avg'] if known else avg_pts
+            sd = (st['points_stdev'] or avg_sd * 0.8) if known and st['match_count'] > 1 else avg_sd * 1.5
+            if known and st['match_count'] < 3:   # few matches: pull towards the event average
+                w = st['match_count'] / 3
+                m = w * m + (1 - w) * avg_pts
+            mean += m
+            var += sd ** 2
+            robots.append({'team': int(t), 'expected': round(m, 1), 'known': known,
+                           'matches': st['match_count'] if st else 0, 'is_us': our_number == int(t)})
+        return mean, var, robots
+
+    rm, rv, rr = side(red)
+    bm, bv, br = side(blue)
+    p_red = _phi((rm - bm) / max(1.0, (rv + bv) ** 0.5))
+    unknown = sum(1 for r in rr + br if not r['known'])
+    return {
+        'red': {'expected': round(rm, 1), 'spread': round(rv ** 0.5, 1), 'robots': rr},
+        'blue': {'expected': round(bm, 1), 'spread': round(bv ** 0.5, 1), 'robots': br},
+        'p_red': round(p_red, 3),
+        'confidence': 'low' if unknown >= 3 else 'medium' if unknown else 'high',
+    }
+
+
+def event_predictions(user, event):
+    """Predictions for every match of the event, plus how well the model did on played ones.
+
+    Played matches are predicted only with data scouted *before* them, so the accuracy
+    shown is what the model would really have achieved.
+    """
+    matches = frc_api.sorted_matches(frc_api.get_event_matches(event.tba_key))
+    order = {m['key']: i for i, m in enumerate(matches)}
+    rows = match_query(user).filter(MatchScoutData.event_id == event.id).all()
+    pits = pit_query(user).filter(PitScoutData.event_id == event.id).all()
+    full = team_stats(rows, pits)
+    us = user.team.team_number if user.team else None
+    out, right, checked = [], 0, 0
+    for idx, m in enumerate(matches):
+        al = m.get('alliances') or {}
+        red = [k[3:] for k in (al.get('red') or {}).get('team_keys', [])]
+        blue = [k[3:] for k in (al.get('blue') or {}).get('team_keys', [])]
+        if len(red) != 3 or len(blue) != 3:
+            continue
+        rs, bs = (al.get('red') or {}).get('score', -1), (al.get('blue') or {}).get('score', -1)
+        played = rs is not None and rs >= 0 and bs is not None and bs >= 0
+        if played:
+            prior = [r for r in rows if order.get(r.match_key, 10 ** 6) < idx]
+            p = predict_alliances(red, blue, team_stats(prior), us)
+        else:
+            p = predict_alliances(red, blue, full, us)
+        entry = {'key': m['key'], 'label': frc_api.match_label(m), 'time': m.get('predicted_time') or m.get('time'),
+                 'red': red, 'blue': blue, 'prediction': p, 'played': played}
+        if played:
+            entry['score'] = {'red': rs, 'blue': bs}
+            if rs != bs and p['confidence'] != 'low':
+                checked += 1
+                right += 1 if (p['p_red'] >= 0.5) == (rs > bs) else 0
+        out.append(entry)
+    return {'matches': out, 'accuracy': {'correct': right, 'checked': checked,
+                                         'pct': round(100 * right / checked) if checked else None}}

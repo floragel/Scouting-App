@@ -82,6 +82,8 @@ def api_briefing(event_id, match_key):
         return {'auto': round(auto, 1), 'teleop': round(tele, 1), 'expected': round(auto + tele, 1),
                 'climb_avg': round(sum(i['climb_rate'] for i in valid) / len(valid), 1)}
 
+    pred = services.predict_alliances(red, blue, merged, user.team.team_number)
+    p_us = pred['p_red'] if color == 'red' else (1 - pred['p_red']) if color == 'blue' else pred['p_red']
     our_intel = [_intel(t, merged) for t in ours]
     opp_intel = [_intel(t, merged) for t in theirs]
     return jsonify({
@@ -89,5 +91,16 @@ def api_briefing(event_id, match_key):
         'match_label': frc_api.match_label(match),
         'our_alliance': {'color': color, 'teams': our_intel, 'totals': rollup(our_intel)},
         'opp_alliance': {'color': 'blue' if color == 'red' else 'red', 'teams': opp_intel, 'totals': rollup(opp_intel)},
+        'prediction': {**pred, 'win_pct': round(100 * p_us)},
         'status': 'success',
     })
+
+
+@briefing_bp.route('/api/predictions/<int:event_id>')
+@member_required
+def api_predictions(event_id):
+    user = current_user()
+    event = db.session.get(Event, event_id)
+    if event is None or not event.tba_key:
+        return jsonify({'error': 'Event not found'}), 404
+    return jsonify(services.event_predictions(user, event))

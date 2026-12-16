@@ -56,6 +56,12 @@
       <div class="flex gap-1.5 flex-wrap">{% for t in our_next.red %}{{ team_chip(t, 'red', t == current_user.team.team_number|string) }}{% endfor %}</div>
       <div class="flex gap-1.5 flex-wrap">{% for t in our_next.blue %}{{ team_chip(t, 'blue', t == current_user.team.team_number|string) }}{% endfor %}</div>
     </div>
+    {% set w = our_next.win_pct %}
+    <div class="mt-4">
+      <div class="flex justify-between text-sm"><span class="font-semibold">Predicted win chance</span><span class="font-display font-bold text-lg {% if w >= 60 %}text-good{% elif w < 40 %}text-red{% endif %}">{{ w }}%</span></div>
+      <div class="meter mt-1" role="img" aria-label="Win chance {{ w }}%"><span style="width: {{ w }}%"></span></div>
+      {% if our_next.confidence == 'low' %}<p class="text-xs text-muted mt-1">Rough estimate: some robots have little scouting data.</p>{% endif %}
+    </div>
     <a href="/drive-team-briefing?match={{ our_next.key }}" class="btn btn-secondary w-full mt-4"><span class="material-symbols-outlined">sports_esports</span>Open match briefing</a>
     {% else %}
     <p class="text-muted mt-2">No upcoming match on the schedule{% if not event %} — an admin can pick the active event in the Admin hub{% endif %}.</p>

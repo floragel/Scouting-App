@@ -84,6 +84,11 @@ def dashboard_view():
                 'blue': [k[3:] for k in m['alliances']['blue']['team_keys']],
                 'key': m['key'].split('_', 1)[1],
             }
+            pred = services.predict_alliances(our_next['red'], our_next['blue'],
+                                              services.stats_for(user, [event.id]), user.team.team_number)
+            p_red = pred['p_red']
+            our_next['win_pct'] = round(100 * (p_red if our_next['alliance'] == 'red' else 1 - p_red))
+            our_next['confidence'] = pred['confidence']
         schedule = [{
             'key': m['key'], 'label': frc_api.match_label(m), 'time': m.get('time'),
             'played': bool(m.get('actual_time')),

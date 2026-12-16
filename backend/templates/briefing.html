@@ -13,6 +13,17 @@
   </div>
 </div>
 <div id="out"><div class="panel empty py-20"><span class="material-symbols-outlined">sports_esports</span>Choose one of our matches.</div></div>
+<section class="panel mt-4 no-print" aria-labelledby="pred-h">
+  <div class="panel-pad pb-3 flex flex-wrap items-center justify-between gap-2">
+    <div><h3 id="pred-h" class="font-display font-bold text-xl">Predictions for the event</h3>
+      <p class="text-sm text-muted" id="pred-acc"></p></div>
+    <div class="seg" role="radiogroup" aria-label="Which matches">
+      <input type="radio" name="pv" id="pv-next" value="next" checked><label for="pv-next" class="px-3">Upcoming</label>
+      <input type="radio" name="pv" id="pv-played" value="played"><label for="pv-played" class="px-3">Played</label>
+    </div>
+  </div>
+  <div class="table-wrap max-h-[480px] overflow-y-auto scrollbar-thin"><table class="data-table"><tbody id="pred-rows"><tr><td class="empty">Loading…</td></tr></tbody></table></div>
+</section>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -55,21 +66,22 @@ async function loadBriefing() {
     const d = await api(`/api/briefing/${evSel.value}/${encodeURIComponent(mSel.value)}`);
     const us = d.our_alliance, them = d.opp_alliance;
     const usColor = us.color === 'neutral' ? 'red' : us.color;
-    const total = Math.max(us.totals.expected + them.totals.expected, 1);
-    const pct = Math.round(100 * us.totals.expected / total);
+    const P = d.prediction, win = P.win_pct;
+    const usPred = us.color === 'blue' ? P.blue : P.red, themPred = us.color === 'blue' ? P.red : P.blue;
     out.innerHTML = `
       <section class="panel panel-pad mb-4">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <h3 class="font-display font-bold text-3xl">${esc(d.match_label)}</h3>
           <p class="text-muted">${us.color === 'neutral' ? 'We are not in this match' : 'We are ' + us.color}</p>
         </div>
-        <div class="mt-3 flex items-center gap-3 font-display font-bold text-2xl">
-          <span class="text-${usColor}">${us.totals.expected}</span>
-          <div class="flex-1 h-3 rounded-full overflow-hidden flex bg-raised" role="img" aria-label="Expected points split">
-            <span class="bg-${usColor}" style="width:${pct}%"></span><span class="bg-${them.color}" style="width:${100 - pct}%"></span></div>
-          <span class="text-${them.color}">${them.totals.expected}</span>
+        <div class="mt-4 grid grid-cols-[auto_1fr_auto] items-center gap-3">
+          <div class="text-center"><p class="stat-value text-${usColor}">${win}%</p><p class="text-xs text-muted">${us.color === 'neutral' ? 'Red' : 'Our'} win chance</p></div>
+          <div class="h-4 rounded-full overflow-hidden flex bg-raised" role="img" aria-label="Win chance ${win}%">
+            <span class="bg-${usColor}" style="width:${win}%"></span><span class="bg-${them.color}" style="width:${100 - win}%"></span></div>
+          <div class="text-center"><p class="stat-value text-${them.color}">${100 - win}%</p><p class="text-xs text-muted">${us.color === 'neutral' ? 'Blue' : 'Them'}</p></div>
         </div>
-        <p class="text-sm text-muted mt-1">Expected scored game pieces from scouting averages (auto + teleop). Climb rate: us ${us.totals.climb_avg}% · them ${them.totals.climb_avg}%.</p>
+        <p class="text-sm text-muted mt-2">Predicted points ${Math.round(usPred.expected)} (±${Math.round(usPred.spread)}) vs ${Math.round(themPred.expected)} (±${Math.round(themPred.spread)}) from our scouting.
+          ${P.confidence === 'high' ? '' : '<strong>Rough estimate:</strong> some robots have little or no data. '}Climb rate: us ${us.totals.climb_avg}% · them ${them.totals.climb_avg}%.</p>
       </section>
       <div class="grid md:grid-cols-2 gap-4">
         <section><h4 class="font-display font-bold text-xl mb-2 text-${usColor}">${us.color === 'neutral' ? 'Red alliance' : 'Our alliance'}</h4><div class="grid gap-3">${us.teams.map((t) => teamCard(t, usColor)).join('')}</div></section>
@@ -77,6 +89,37 @@ async function loadBriefing() {
       </div>`;
   } catch (err) { out.innerHTML = `<div class="panel empty">${esc(err.message)}</div>`; }
 }
+let PRED = null;
+const OUR = {{ current_user.team.team_number|string|tojson }};
+async function loadPredictions() {
+  if (!evSel.value) return;
+  try { PRED = await api(`/api/predictions/${evSel.value}`); } catch (err) { document.getElementById('pred-rows').innerHTML = `<tr><td class="empty">${esc(err.message)}</td></tr>`; return; }
+  const a = PRED.accuracy;
+  document.getElementById('pred-acc').textContent = a.checked ? `Using only data from before each match, the model called ${a.correct} of ${a.checked} played matches right (${a.pct}%).` : 'Accuracy appears once matches are played.';
+  renderPredictions();
+}
+function renderPredictions() {
+  if (!PRED) return;
+  const played = document.getElementById('pv-played').checked;
+  const list = PRED.matches.filter((m) => m.played === played);
+  const chips = (ts, c) => ts.map((t) => `<span class="bumper bumper-${c} ${t === OUR ? 'ring-2 ring-accent' : ''}">${t}</span>`).join(' ');
+  document.getElementById('pred-rows').innerHTML = list.map((m) => {
+    const p = Math.round(100 * m.prediction.p_red);
+    const res = m.played ? (() => { const w = m.score.red > m.score.blue ? 'red' : m.score.blue > m.score.red ? 'blue' : 'tie';
+      const ok = w === 'tie' ? null : (w === 'red') === (p >= 50);
+      return `<span class="font-bold">${m.score.red}–${m.score.blue}</span> ${ok === null ? '' : ok ? '<span class="chip chip-good">Called</span>' : '<span class="chip chip-red">Missed</span>'}`; })() : '';
+    return `<tr><td class="font-bold whitespace-nowrap">${esc(m.label)}</td>
+      <td><div class="flex gap-1 flex-wrap">${chips(m.red, 'red')}</div></td>
+      <td class="min-w-[140px]"><div class="flex items-center gap-2 text-sm font-bold"><span class="text-red w-9 text-right">${p}%</span>
+        <div class="flex-1 h-2 rounded-full overflow-hidden flex bg-raised"><span class="bg-red" style="width:${p}%"></span><span class="bg-blue" style="width:${100 - p}%"></span></div>
+        <span class="text-blue w-9">${100 - p}%</span></div></td>
+      <td><div class="flex gap-1 flex-wrap">${chips(m.blue, 'blue')}</div></td>
+      <td class="whitespace-nowrap">${res}${m.prediction.confidence === 'low' ? '<span class="chip">little data</span>' : ''}</td></tr>`;
+  }).join('') || '<tr><td class="empty">No matches.</td></tr>';
+}
+document.querySelectorAll('input[name=pv]').forEach((r) => r.addEventListener('change', renderPredictions));
+evSel.addEventListener('change', loadPredictions);
+loadPredictions();
 evSel.addEventListener('change', loadMatches);
 mSel.addEventListener('change', loadBriefing);
 loadMatches();
