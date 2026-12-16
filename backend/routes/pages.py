@@ -33,8 +33,8 @@ def index():
 
 
 @pages_bp.route('/login')
-@pages_bp.route('/register')
-@pages_bp.route('/reset-password')
+@pages_bp.route('/register', endpoint='register_view')
+@pages_bp.route('/reset-password', endpoint='reset_password_view')
 def login_view():
     user = current_user()
     if user is not None and request.path != '/reset-password':

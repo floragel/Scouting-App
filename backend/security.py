@@ -79,7 +79,7 @@ def login_required(view):
     @functools.wraps(view)
     def wrapper(*args, **kwargs):
         if current_user() is None:
-            return _deny(401, 'Not logged in', url_for('pages.login_view', next=request.full_path))
+            return _deny(401, 'Not logged in', url_for('pages.login_view', next=request.full_path.rstrip('?')))
         return view(*args, **kwargs)
     return wrapper
 
@@ -90,7 +90,7 @@ def member_required(view):
     def wrapper(*args, **kwargs):
         user = current_user()
         if user is None:
-            return _deny(401, 'Not logged in', url_for('pages.login_view', next=request.full_path))
+            return _deny(401, 'Not logged in', url_for('pages.login_view', next=request.full_path.rstrip('?')))
         if not user.is_active_member:
             return _deny(403, 'Your team membership is not approved yet', url_for('pages.onboarding_view'))
         return _force_password_change() or view(*args, **kwargs)
@@ -103,7 +103,7 @@ def admin_required(view):
     def wrapper(*args, **kwargs):
         user = current_user()
         if user is None:
-            return _deny(401, 'Not logged in', url_for('pages.login_view', next=request.full_path))
+            return _deny(401, 'Not logged in', url_for('pages.login_view', next=request.full_path.rstrip('?')))
         if not user.is_active_member:
             return _deny(403, 'Your team membership is not approved yet', url_for('pages.onboarding_view'))
         if not user.is_admin:
