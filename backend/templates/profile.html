@@ -1,295 +1,100 @@
-<!DOCTYPE html>
-
-<html class="dark" lang="en">
-
-<head>
-    <script src="/shared_assets/translator.js"></script>
-    <script src="/shared_assets/api_config.js"></script>
-    <meta charset="utf-8" />
-    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
-    <title>FRC Scouting App - User Profile Hub</title>
-    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap"
-        rel="stylesheet" />
-    <link
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
-        rel="stylesheet" />
-    <link
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
-        rel="stylesheet" />
-    <script id="tailwind-config">
-        tailwind.config = {
-            darkMode: "class",
-            theme: {
-                extend: {
-                    colors: {
-                        "primary": "#0d6cf2",
-                        "background-light": "#f5f7f8",
-                        "background-dark": "#101722",
-                    },
-                    fontFamily: {
-                        "display": ["Space Grotesk", "sans-serif"]
-                    },
-                    borderRadius: {
-                        "DEFAULT": "0.25rem",
-                        "lg": "0.5rem",
-                        "xl": "0.75rem",
-                        "full": "9999px"
-                    },
-                },
-            },
-        }
-    </script>
-    <style>
-        body {
-            font-family: 'Space Grotesk', sans-serif;
-        }
-
-        .material-symbols-outlined {
-            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-        }
-    </style>
-</head>
-
-<body class="bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 min-h-screen font-display">
-    <div class="layout-container flex h-full grow flex-col">
-        <!-- Top Navigation -->
-        <header
-            class="flex items-center justify-between whitespace-nowrap border-b border-solid border-slate-200 dark:border-slate-800 px-6 lg:px-20 py-4 bg-background-light dark:bg-background-dark sticky top-0 z-50">
-            <div class="flex items-center gap-4">
-                <div class="size-8 text-primary">
-                    <svg fill="currentColor" viewbox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-                        <path
-                            d="M42.4379 44C42.4379 44 36.0744 33.9038 41.1692 24C46.8624 12.9336 42.2078 4 42.2078 4L7.01134 4C7.01134 4 11.6577 12.932 5.96912 23.9969C0.876273 33.9029 7.27094 44 7.27094 44L42.4379 44Z">
-                        </path>
-                    </svg>
-                </div>
-                <h2 class="text-xl font-bold leading-tight tracking-tight">FRC Scouting App</h2>
-            </div>
-            <div class="flex flex-1 justify-end gap-8">
-                <nav class="hidden md:flex items-center gap-9">
-                    <a class="text-sm font-medium hover:text-primary transition-colors" href="/events">Dashboard</a>
-                    <a class="text-sm font-medium hover:text-primary transition-colors" href="/admin-hub">Scout
-                        Management</a>
-                </nav>
-                <div id="nav-initials"
-                    class="size-10 rounded-full bg-primary/20 border-2 border-primary flex items-center justify-center text-primary font-bold overflow-hidden">
-                    JD
-                </div>
-            </div>
-        </header>
-        <main class="flex-1 flex flex-col items-center py-12 px-4 md:px-0">
-            <div class="max-w-[800px] w-full flex flex-col gap-8">
-                <!-- Profile Header -->
-                <section class="flex flex-col items-center gap-6 text-center">
-                    <div class="relative group">
-                        <div id="header-initials"
-                            class="size-32 md:size-40 rounded-full bg-primary flex items-center justify-center text-white text-5xl font-bold shadow-2xl shadow-primary/20 border-4 border-background-light dark:border-background-dark">
-                            JD
-                        </div>
-                        <button
-                            class="absolute bottom-1 right-1 bg-primary text-white p-2 rounded-full shadow-lg border-2 border-background-dark hover:scale-110 transition-transform">
-                            <span class="material-symbols-outlined text-sm">edit</span>
-                        </button>
-                    </div>
-                    <div>
-                        <h1 id="header-name" class="text-3xl font-bold tracking-tight">Jean Dupont</h1>
-                        <p id="header-role" class="text-slate-500 dark:text-slate-400 font-medium">Head Scout • 6002
-                            FRC Scouting App</p>
-                    </div>
-                </section>
-                <!-- Team & Role High Impact Card -->
-                <div class="grid grid-cols-1 md:grid-cols-1 gap-6">
-                    <div
-                        class="relative overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 flex flex-col md:flex-row items-center justify-between gap-6">
-                        <div class="absolute top-0 right-0 p-4 opacity-5 dark:opacity-10 pointer-events-none">
-                            <span class="material-symbols-outlined text-[120px]">precision_manufacturing</span>
-                        </div>
-                        <div class="flex flex-col gap-2 relative z-10">
-                            <span class="text-xs font-bold uppercase tracking-widest text-primary">Affiliation
-                                Officielle</span>
-                            <h3 id="affiliation-team-name" class="text-2xl font-bold">Member of FRC Team 6002</h3>
-                            <p id="affiliation-team-desc" class="text-slate-600 dark:text-slate-400 text-lg">FRC
-                                Scouting App
-                                High School Robotics Team</p>
-                        </div>
-                        <div class="flex flex-col items-center md:items-end gap-3 relative z-10">
-                            <span id="affiliation-role"
-                                class="px-6 py-2 rounded-full bg-primary text-white font-bold text-sm tracking-wide shadow-lg shadow-primary/30">
-                                HEAD SCOUT
-                            </span>
-                            <button onclick="window.location.href='/scout-dashboard'"
-                                class="text-primary text-sm font-semibold flex items-center gap-1 hover:underline">
-                                View team details
-                                <span class="material-symbols-outlined text-sm">arrow_forward</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-                <!-- Action Menu List -->
-                <div
-                    class="bg-slate-100 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
-                    <!-- Edit Info -->
-                    <div onclick="window.location.href='/profile/edit'"
-                        class="p-4 md:p-6 flex items-center justify-between hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer group">
-                        <div class="flex items-center gap-4">
-                            <div class="size-12 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                                <span class="material-symbols-outlined">person_edit</span>
-                            </div>
-                            <div>
-                                <h4 class="font-bold">Edit my info</h4>
-                                <p class="text-sm text-slate-500">Update your profile and contact</p>
-                            </div>
-                        </div>
-                        <span
-                            class="material-symbols-outlined text-slate-400 group-hover:translate-x-1 transition-transform">chevron_right</span>
-                    </div>
-                    <!-- App Settings -->
-                    <div class="p-4 md:p-6">
-                        <div class="flex items-center justify-between mb-4">
-                            <div class="flex items-center gap-4">
-                                <div
-                                    class="size-12 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
-                                    <span class="material-symbols-outlined">settings</span>
-                                </div>
-                                <div>
-                                    <h4 class="font-bold">App Settings</h4>
-                                    <p class="text-sm text-slate-500">Preferences and accessibility</p>
-                                </div>
-                            </div>
-                        </div>
-                        <!-- Theme Toggle Inside Settings -->
-                        <div
-                            class="flex items-center justify-between py-3 px-4 bg-white dark:bg-background-dark rounded-lg border border-slate-200 dark:border-slate-800">
-                            <div class="flex items-center gap-3">
-                                <span class="material-symbols-outlined text-slate-500">dark_mode</span>
-                                <span class="text-sm font-medium">Dark Mode</span>
-                            </div>
-                            <label
-                                class="relative flex h-[31px] w-[51px] cursor-pointer items-center rounded-full border-none bg-slate-300 dark:bg-primary p-0.5 justify-end">
-                                <div class="h-full w-[27px] rounded-full bg-white shadow-md"></div>
-                                <input checked="" class="invisible absolute" type="checkbox" />
-                            </label>
-                        </div>
-                    </div>
-                    <!-- Logout Button -->
-                    <div class="p-6">
-                        <button id="logout-btn"
-                            class="w-full flex items-center justify-center gap-3 py-4 rounded-xl border-2 border-red-500/50 text-red-500 font-bold hover:bg-red-500 hover:text-white transition-all group">
-                            <span class="material-symbols-outlined">logout</span>
-                            Logout
-                        </button>
-                    </div>
-                </div>
-                <!-- Footer Stats / Meta -->
-                <div class="flex justify-between items-center px-4 text-xs text-slate-500 font-medium">
-                    <p>Last login: Today at 14:32</p>
-                    <p>Version v{{ version }}</p>
-                </div>
-            </div>
-        </main>
-        <!-- Profile Decoration Patterns -->
-        <div
-            class="fixed top-0 right-0 -z-10 w-1/3 h-1/2 bg-gradient-to-bl from-primary/5 to-transparent blur-3xl pointer-events-none">
-        </div>
-        <div
-            class="fixed bottom-0 left-0 -z-10 w-1/4 h-1/3 bg-gradient-to-tr from-primary/5 to-transparent blur-3xl pointer-events-none">
-        </div>
+{% extends 'base.html' %}
+{% block title %}Profile{% endblock %}
+{% set u = current_user %}
+{% block content %}
+{% if request.args.get('change_password') %}
+<div class="panel panel-pad mb-4 border-red/50 flex gap-3 items-start">
+  <span class="material-symbols-outlined text-red">lock_reset</span>
+  <div><p class="font-bold">Choose a new password to continue</p>
+  <p class="text-muted text-sm">Your current password is too short or was published in an old setup script, so anyone could use it. Pick a new one below.</p></div>
+</div>
+{% endif %}
+<div class="grid gap-4 lg:grid-cols-[320px_1fr] items-start">
+  <section class="panel panel-pad text-center">
+    <div class="relative inline-block">
+      {% if u.profile_picture %}<img id="avatar" src="{{ u.profile_picture }}" alt="" class="size-28 rounded-full object-cover border-4 border-line">
+      {% else %}<span id="avatar" class="size-28 rounded-full bg-raised border-4 border-line grid place-items-center font-display text-4xl font-bold">{{ u.initials }}</span>{% endif %}
+      <label class="absolute bottom-0 right-0 btn btn-primary btn-sm btn-icon rounded-full cursor-pointer" title="Change photo">
+        <span class="material-symbols-outlined text-[20px]">photo_camera</span>
+        <input type="file" accept="image/*" class="sr-only" id="photo-input">
+      </label>
     </div>
-    <script>
-        document.addEventListener('DOMContentLoaded', async () => {
-            try {
-                const res = await window.apiFetch('/api/user/me');
-                if (!res.ok) {
-                    window.location.href = '/login';
-                    return;
-                }
-                const user = await res.json();
+    <h2 class="font-display font-bold text-2xl mt-3">{{ u.name }}</h2>
+    <div class="flex flex-wrap justify-center gap-1 mt-2">{% for r in u.roles_list %}<span class="chip {% if r in ['Admin','Captain','Head Scout'] or 'Lead' in r %}chip-accent{% endif %}">{{ r }}</span>{% endfor %}</div>
+    {% if u.team %}<p class="text-muted mt-3">Team <span class="bumper text-base">{{ u.team.team_number }}</span> {{ u.team.display_name }}</p>{% endif %}
+    <div class="grid grid-cols-2 gap-3 mt-5">
+      <div class="rounded-xl bg-raised p-3"><p class="stat-value">{{ matches_scouted }}</p><p class="text-sm text-muted">Matches scouted</p></div>
+      <div class="rounded-xl bg-raised p-3"><p class="stat-value">{{ pit_scouted }}</p><p class="text-sm text-muted">Pits scouted</p></div>
+    </div>
+    <button class="btn btn-danger w-full mt-5" onclick="logout()"><span class="material-symbols-outlined">logout</span>Sign out</button>
+  </section>
 
-                if (user.profile_picture) {
-                    const imgHtml = `<img src="${user.profile_picture}" class="w-full h-full object-cover">`;
-                    document.getElementById('nav-initials').innerHTML = imgHtml;
-                    const headerInitials = document.getElementById('header-initials');
-                    headerInitials.innerHTML = imgHtml;
-                    headerInitials.classList.remove('p-2', 'bg-primary');
-                    headerInitials.classList.add('overflow-hidden');
-                } else {
-                    const initials = (user.name || 'Unknown').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
-                    document.getElementById('nav-initials').textContent = initials;
-                    document.getElementById('header-initials').textContent = initials;
-                }
+  <div class="grid gap-4">
+    <form id="info-form" class="panel panel-pad grid gap-4">
+      <h3 class="font-display font-bold text-xl">Account</h3>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div><label class="label" for="name">Full name</label><input id="name" class="field" value="{{ u.name }}" maxlength="100" required autocomplete="name"></div>
+        <div><label class="label" for="email">Email</label><input id="email" type="email" class="field" value="{{ u.email }}" required autocomplete="email"></div>
+      </div>
+      <div id="email-pw" class="hidden"><label class="label" for="email_current">Current password (needed to change your email)</label><input id="email_current" type="password" class="field" autocomplete="current-password"></div>
+      <div class="flex justify-end"><button class="btn btn-primary">Save changes</button></div>
+    </form>
 
-                document.getElementById('header-name').textContent = user.name;
-                document.getElementById('header-role').textContent = user.team_number ? `${user.role} • ${user.team_number} FRC Scouting App` : `${user.role}`;
+    <form id="pw-form" class="panel panel-pad grid gap-4">
+      <h3 class="font-display font-bold text-xl">Password</h3>
+      <div class="grid sm:grid-cols-3 gap-4">
+        <div><label class="label" for="current_password">Current password</label><input id="current_password" type="password" class="field" required autocomplete="current-password"></div>
+        <div><label class="label" for="new_password">New password</label><input id="new_password" type="password" class="field" minlength="8" required autocomplete="new-password"></div>
+        <div><label class="label" for="confirm_password">Repeat new password</label><input id="confirm_password" type="password" class="field" minlength="8" required autocomplete="new-password"></div>
+      </div>
+      <p class="text-sm text-muted">At least 8 characters. Changing it signs you out on your other devices.</p>
+      <div class="flex justify-end"><button class="btn btn-primary">Change password</button></div>
+    </form>
 
-                if (user.team_id) {
-                    document.getElementById('affiliation-team-name').textContent = `Member of FRC Team ${user.team_number}`;
-                    document.getElementById('affiliation-role').textContent = user.role.toUpperCase();
-                } else {
-                    document.getElementById('affiliation-team-name').textContent = `No Assigned Team`;
-                    document.getElementById('affiliation-role').textContent = user.status.toUpperCase();
-                }
-            } catch (err) {
-                console.error('Error fetching user:', err);
-            }
+    <section class="panel panel-pad grid sm:grid-cols-2 gap-4">
+      <div><h3 class="font-display font-bold text-xl">Appearance</h3><p class="text-sm text-muted">Light theme is easier to read in bright venues.</p></div>
+      <div class="flex gap-2 sm:justify-end items-center">
+        <button class="btn btn-secondary" onclick="setTheme('dark')"><span class="material-symbols-outlined">dark_mode</span>Dark</button>
+        <button class="btn btn-secondary" onclick="setTheme('light')"><span class="material-symbols-outlined">light_mode</span>Light</button>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const original = {{ u.email|tojson }};
+const emailEl = document.getElementById('email');
+emailEl.addEventListener('input', () => document.getElementById('email-pw').classList.toggle('hidden', emailEl.value.trim().toLowerCase() === original));
 
-            document.getElementById('logout-btn').addEventListener('click', async () => {
-                await window.apiFetch('/api/auth/logout', { method: 'POST' });
-                window.location.href = '/login';
-            });
+document.getElementById('info-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/user/me', 'PUT', { name: document.getElementById('name').value, email: emailEl.value, current_password: document.getElementById('email_current').value });
+    toast('Profile saved', 'success');
+    setTimeout(() => location.reload(), 600);
+  } catch (err) { toast(err.message, 'error'); }
+});
 
-            // --- DARK MODE TROLL LOGIC ---
-            const themeToggle = document.querySelector('input[type="checkbox"]');
-            if (themeToggle) {
-                themeToggle.addEventListener('change', function() {
-                    if (!this.checked) {
-                        // User tried to go light mode
-                        document.documentElement.classList.remove('dark');
-                        
-                        // Create a scary troll overlay
-                        const trollOverlay = document.createElement('div');
-                        trollOverlay.style = "position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: white; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; transition: all 0.3s ease-in-out;";
-                        trollOverlay.innerHTML = `
-                            <div style="text-align: center; color: black; padding: 20px; max-width: 800px;">
-                                <h1 style="font-size: 4rem; font-weight: 900; line-height: 1; margin-bottom: 20px; animation: pulse 0.5s infinite alternate;">⚠️ LETHAL BRIGHTNESS</h1>
-                                <p style="font-size: 1.5rem; font-weight: 500; margin-bottom: 20px;">Your retinas are currently being vaporized. Light mode is a violation of the StanRobotix TOS.</p>
-                                <div style="font-family: monospace; color: red; background: black; padding: 10px; font-size: 1rem;">ERR_LIGHT_MODE_RESTRICTED: Retinal protection active.</div>
-                            </div>
-                            <style>
-                                @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.05); } }
-                            </style>
-                        `;
-                        document.body.appendChild(trollOverlay);
+document.getElementById('pw-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const np = document.getElementById('new_password').value;
+  if (np !== document.getElementById('confirm_password').value) { toast('The new passwords do not match', 'error'); return; }
+  try {
+    await api('/api/user/me', 'PUT', { current_password: document.getElementById('current_password').value, new_password: np });
+    toast('Password changed', 'success');
+    e.target.reset();
+    if (location.search.includes('change_password')) setTimeout(() => { location.href = '/dashboard'; }, 800);
+  } catch (err) { toast(err.message, 'error'); }
+});
 
-                        setTimeout(() => {
-                            trollOverlay.style.background = "#0d6cf2";
-                            trollOverlay.innerHTML = `
-                                <div style="text-align: center; color: white; padding: 20px;">
-                                    <h1 style="font-size: 8rem; font-weight: 900; margin-bottom: 10px;">🤡</h1>
-                                    <h2 style="font-size: 3rem; font-weight: 900; margin-bottom: 20px;">IMAGINE USING<br>LIGHT MODE</h2>
-                                    <p style="font-size: 1.2rem; opacity: 0.8;">StanRobotix 2026 - Keeping your eyes safe by force.</p>
-                                </div>
-                            `;
-                            
-                            setTimeout(() => {
-                                document.documentElement.classList.add('dark');
-                                this.checked = true;
-                                trollOverlay.style.opacity = '0';
-                                trollOverlay.style.transform = 'scale(1.5)';
-                                setTimeout(() => trollOverlay.remove(), 500);
-                            }, 2000);
-                        }, 1000);
-                    }
-                });
-            }
-        });
-    </script>
-
-    <footer
-        class="h-10 border-t border-slate-200 dark:border-slate-800 bg-background-light dark:bg-slate-950 flex items-center px-6 justify-center shrink-0 mt-auto">
-        <p class="text-xs text-slate-500 font-medium">© Nayl Lahlou, Team 6622 FRC-Scouting-App • v{{ version }}</p>
-    </footer>
-
-</body>
-
-</html>
+document.getElementById('photo-input').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (f.size > 10 * 1024 * 1024) { toast('Image is too large (max 10 MB)', 'error'); return; }
+  const fd = new FormData(); fd.append('profile_picture', f);
+  try { await api('/api/user/upload-profile-picture', 'POST', fd); toast('Photo updated', 'success'); setTimeout(() => location.reload(), 600); }
+  catch (err) { toast(err.message, 'error'); }
+});
+</script>
+{% endblock %}

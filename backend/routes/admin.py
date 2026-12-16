@@ -1,147 +1,202 @@
-from flask import Blueprint, request, jsonify, session
-from models import db, User, MatchScoutData, Team
+import datetime
+import secrets
+
+from flask import Blueprint, jsonify, request
+
+import frc_api
+import services
+from models import ALL_ROLES, ScoutAssignment, User, db, utcnow
+from security import admin_required, current_user, generate_access_code, hash_token
 
 admin_bp = Blueprint('admin', __name__)
 
-
-def check_admin():
-    """Helper: verify current user is Admin or Head Scout."""
-    if 'user_id' not in session:
-        return None, jsonify({'error': 'Not logged in'}), 401
-    user = User.query.get(session['user_id'])
-    if not user or not user.is_admin or not user.team_id:
-        return None, jsonify({'error': 'Unauthorized'}), 403
-    return user, None, None
+RESET_LINK_HOURS = 24
 
 
-@admin_bp.route('/api/team/join', methods=['POST'])
-def join_team():
-    if 'user_id' not in session:
-        return jsonify({'error': 'Not logged in'}), 401
+def _json():
+    return request.get_json(silent=True) or {}
 
-    data = request.json
-    team_number = data.get('team_number')
-    access_code = data.get('access_code')
 
-    if not team_number or not access_code:
-        return jsonify({'error': 'Missing team number or access code'}), 400
+def _team_member_or_404(user_id):
+    admin = current_user()
+    target = db.session.get(User, user_id)
+    if target is None or target.team_id != admin.team_id:
+        return None
+    return target
 
-    team = Team.query.filter_by(team_number=int(team_number)).first()
-    if not team:
-        return jsonify({'error': 'Team not found in our system.'}), 404
 
-    if team.access_code != access_code:
-        return jsonify({'error': 'Invalid access code'}), 403
+def _clean_roles(roles):
+    if isinstance(roles, str):
+        roles = [roles]
+    roles = [str(r).strip() for r in (roles or []) if str(r).strip()]
+    roles = [r for r in roles if r in ALL_ROLES or r.endswith(' Lead')]
+    seen = []
+    for r in roles:
+        if r not in seen:
+            seen.append(r)
+    return seen[:6]
 
-    user = User.query.get(session['user_id'])
-    user.team_id = team.id
-    user.status = 'pending'
-    db.session.commit()
 
-    return jsonify({'message': 'Join request submitted. Waiting for admin approval.'}), 200
+def _is_last_admin(target):
+    if not target.is_admin:
+        return False
+    others = [u for u in User.query.filter_by(team_id=target.team_id, status='active').all()
+              if u.id != target.id and u.is_admin]
+    return not others
 
 
 @admin_bp.route('/api/admin/members', methods=['GET'])
+@admin_required
 def get_team_members():
-    admin, err_resp, err_code = check_admin()
-    if err_resp: return err_resp, err_code
-
-    # Return members in team OR users with no team assigned (for Admin approval)
-    members = User.query.filter((User.team_id == admin.team_id) | (User.team_id == None)).all()
-
-    members_data = []
+    admin = current_user()
+    members = User.query.filter_by(team_id=admin.team_id).order_by(User.name).all()
+    matches, pits = services.scouter_counts(admin)
+    out = []
     for m in members:
-        m_dict = m.to_dict()
-        m_dict['matches_scouted'] = MatchScoutData.query.filter_by(scouter_id=m.id).count()
-        members_data.append(m_dict)
-
-    return jsonify(members_data), 200
+        d = m.to_dict(include_private=True)
+        d['matches_scouted'] = matches.get(m.id, 0)
+        d['pit_scouted'] = pits.get(m.id, 0)
+        out.append(d)
+    return jsonify(out), 200
 
 
 @admin_bp.route('/api/admin/approve/<int:user_id>', methods=['POST'])
+@admin_required
 def approve_user(user_id):
-    admin, err_resp, err_code = check_admin()
-    if err_resp: return err_resp, err_code
-
-    user = User.query.get_or_404(user_id)
-    if user.team_id != admin.team_id:
-        return jsonify({'error': 'User not in your team'}), 403
-
-    data = request.json
-    action = data.get('action')  # 'approve' or 'reject'
-    role = data.get('role', 'Stand Scout')
-
+    admin = current_user()
+    target = _team_member_or_404(user_id)
+    if target is None:
+        return jsonify({'error': 'User not found in your team'}), 404
+    data = _json()
+    action = data.get('action', 'approve')
     if action == 'approve':
-        user.status = 'active'
-        all_roles = data.get('roles', [])
-        if not all_roles:
-            all_roles = ['Stand Scout']
-        user.role = ", ".join(all_roles)
-    elif action == 'reject':
-        user.team_id = None
-        user.status = 'rejected'
-
+        roles = _clean_roles(data.get('roles')) or ['Stand Scout']
+        target.status = 'active'
+        target.role = ', '.join(roles)
+        target.join_date = target.join_date or datetime.date.today().isoformat()
+    elif action in ('reject', 'remove'):
+        if target.id == admin.id:
+            return jsonify({'error': 'You cannot remove yourself'}), 400
+        if _is_last_admin(target):
+            return jsonify({'error': 'Cannot remove the last admin of the team'}), 400
+        if target.partner_id:
+            partner = db.session.get(User, target.partner_id)
+            if partner and partner.partner_id == target.id:
+                partner.partner_id = None
+        ScoutAssignment.query.filter_by(user_id=target.id, status='Pending').delete()
+        target.partner_id = None
+        target.team_id = None
+        target.status = 'rejected'
+        target.session_version = (target.session_version or 0) + 1  # kick active sessions
+    else:
+        return jsonify({'error': 'Unknown action'}), 400
     db.session.commit()
-    return jsonify({'message': f'User {action}d successfully'}), 200
+    return jsonify({'message': f'User {action}d', 'user': target.to_dict(include_private=True)}), 200
 
 
 @admin_bp.route('/api/admin/role/<int:user_id>', methods=['POST'])
+@admin_required
 def change_role(user_id):
-    admin, err_resp, err_code = check_admin()
-    if err_resp: return err_resp, err_code
-
-    user = User.query.get_or_404(user_id)
-    if user.team_id != admin.team_id:
-        return jsonify({'error': 'User not in your team'}), 403
-
-    data = request.json
-    new_roles = data.get('roles', [])
-    if not new_roles and 'role' in data:
-        new_roles = [data['role']]
-        
-    if not new_roles:
-        return jsonify({'error': 'Missing roles'}), 400
-
-    user.role = ", ".join(new_roles)
+    admin = current_user()
+    target = _team_member_or_404(user_id)
+    if target is None:
+        return jsonify({'error': 'User not found in your team'}), 404
+    data = _json()
+    roles = _clean_roles(data.get('roles') or data.get('role'))
+    if not roles:
+        return jsonify({'error': 'Select at least one role'}), 400
+    was_admin = target.is_admin
+    previous = target.role
+    target.role = ', '.join(roles)
+    if was_admin and not target.is_admin and _is_last_admin_after_change(admin.team_id):
+        target.role = previous
+        return jsonify({'error': 'The team needs at least one admin'}), 400
     db.session.commit()
-    return jsonify({'message': 'Roles updated successfully'}), 200
+    return jsonify({'message': 'Roles updated', 'roles': target.roles_list}), 200
+
+
+def _is_last_admin_after_change(team_id):
+    return not any(u.is_admin for u in User.query.filter_by(team_id=team_id, status='active').all())
 
 
 @admin_bp.route('/api/admin/users/<int:user_id>/partner', methods=['POST'])
+@admin_required
 def update_user_partner(user_id):
-    admin, err_resp, err_code = check_admin()
-    if err_resp: return err_resp, err_code
+    admin = current_user()
+    target = _team_member_or_404(user_id)
+    if target is None:
+        return jsonify({'error': 'User not found in your team'}), 404
+    partner_id = _json().get('partner_id')
+    partner_id = int(partner_id) if partner_id not in (None, '', 0, '0') else None
 
-    user = User.query.get_or_404(user_id)
-    if user.team_id != admin.team_id:
-        return jsonify({'error': 'User not in your team'}), 403
+    def unlink(u):
+        if u and u.partner_id:
+            old = db.session.get(User, u.partner_id)
+            if old and old.partner_id == u.id:
+                old.partner_id = None
+            u.partner_id = None
 
-    data = request.json
-    partner_id = data.get('partner_id') # Can be None to clear
-
-    # Clear current partnership first (mutual)
-    if user.partner_id:
-        old_partner = User.query.get(user.partner_id)
-        if old_partner and old_partner.partner_id == user.id:
-            old_partner.partner_id = None
-        user.partner_id = None
-
+    unlink(target)
     if partner_id:
-        if partner_id == user.id:
+        if partner_id == target.id:
             return jsonify({'error': 'Cannot partner with yourself'}), 400
-            
-        new_partner = User.query.get(partner_id)
-        if not new_partner or new_partner.team_id != admin.team_id:
-            return jsonify({'error': 'Partner not found or not in your team'}), 404
-
-        # Clear new partner's current partnership if any
-        if new_partner.partner_id:
-            other_partner = User.query.get(new_partner.partner_id)
-            if other_partner and other_partner.partner_id == new_partner.id:
-                other_partner.partner_id = None
-        
-        user.partner_id = new_partner.id
-        new_partner.partner_id = user.id
-
+        partner = db.session.get(User, partner_id)
+        if partner is None or partner.team_id != admin.team_id:
+            return jsonify({'error': 'Partner not found in your team'}), 404
+        unlink(partner)
+        target.partner_id = partner.id
+        partner.partner_id = target.id
     db.session.commit()
-    return jsonify({'message': 'Partnership updated successfully'}), 200
+    return jsonify({'message': 'Partnership updated'}), 200
+
+
+@admin_bp.route('/api/admin/users/<int:user_id>/reset-link', methods=['POST'])
+@admin_required
+def create_reset_link(user_id):
+    """Generate a one-time password reset link that the admin hands to the member."""
+    target = _team_member_or_404(user_id)
+    if target is None:
+        return jsonify({'error': 'User not found in your team'}), 404
+    token = secrets.token_urlsafe(32)
+    target.reset_token = hash_token(token)
+    target.reset_token_expiry = utcnow() + datetime.timedelta(hours=RESET_LINK_HOURS)
+    db.session.commit()
+    url = f"{request.host_url.rstrip('/')}/reset-password?token={token}"
+    return jsonify({'reset_url': url, 'expires_in_hours': RESET_LINK_HOURS}), 200
+
+
+@admin_bp.route('/api/admin/team', methods=['GET', 'PUT'])
+@admin_required
+def team_settings():
+    admin = current_user()
+    team = admin.team
+    if request.method == 'PUT':
+        data = _json()
+        if 'active_event_key' in data:
+            key = (data.get('active_event_key') or '').strip().lower() or None
+            if key:
+                if not key[:4].isdigit() or len(key) > 30:
+                    return jsonify({'error': 'Invalid event key'}), 400
+                services.ensure_event(key)
+            team.active_event_key = key
+        if data.get('regenerate_code'):
+            team.access_code = generate_access_code(team.team_number)
+        db.session.commit()
+    return jsonify({
+        'team_number': team.team_number,
+        'nickname': team.display_name,
+        'access_code': team.access_code,
+        'active_event_key': team.active_event_key,
+    }), 200
+
+
+@admin_bp.route('/api/admin/team-events', methods=['GET'])
+@admin_required
+def team_events():
+    """Events the team is registered for in a season (for the active-event picker)."""
+    admin = current_user()
+    year = request.args.get('year', services.default_season(), type=int)
+    evs = frc_api.get_team_events(admin.team.key, year)
+    evs = sorted(evs, key=lambda e: e.get('start_date') or '')
+    return jsonify([{'key': e['key'], 'name': e.get('name'), 'start_date': e.get('start_date'),
+                     'end_date': e.get('end_date')} for e in evs]), 200

@@ -1,27 +1,51 @@
 {
-  "name": "FRC Scouting App",
-  "short_name": "FRC Scout",
+  "name": "StanRobotix Scouting",
+  "short_name": "Scouting",
   "description": "Match & pit scouting, analytics, and alliance selection for FIRST Robotics Competition teams.",
   "start_url": "/dashboard",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0f172a",
-  "theme_color": "#0d6cf2",
+  "background_color": "#141B26",
+  "theme_color": "#141B26",
   "scope": "/",
   "icons": [
     {
       "src": "/static/pwa/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/static/pwa/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/static/pwa/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
-  "categories": ["sports", "utilities"],
-  "lang": "en"
+  "categories": [
+    "sports",
+    "utilities"
+  ],
+  "lang": "en",
+  "id": "/dashboard",
+  "shortcuts": [
+    {
+      "name": "Scout a match",
+      "url": "/match-scout/new"
+    },
+    {
+      "name": "Pit scouting",
+      "url": "/pit-scout/new"
+    },
+    {
+      "name": "Rankings",
+      "url": "/rankings"
+    }
+  ]
 }

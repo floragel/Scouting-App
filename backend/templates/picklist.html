@@ -1,368 +1,118 @@
-<!DOCTYPE html>
-<html lang="en" class="dark">
+{% extends 'base.html' %}
+{% block title %}Pick list{% endblock %}
+{% block head %}<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+  <div><h2 class="page-title">Pick list</h2>
+    <p class="text-muted">{% if event %}{{ event.name }} · {% endif %}Shared with every admin of your team. Drag to reorder.</p>
+    <p id="saved" class="text-sm text-muted mt-1"></p></div>
+  <div class="flex flex-wrap gap-2">
+    <label class="btn btn-secondary cursor-pointer"><input type="checkbox" id="selection-mode" class="check"> Alliance selection mode</label>
+    <button class="btn btn-secondary" id="refresh"><span class="material-symbols-outlined">sync</span><span class="hidden sm:inline">Refresh</span></button>
+    <button class="btn btn-danger" id="reset"><span class="material-symbols-outlined">restart_alt</span><span class="hidden sm:inline">Reset to score order</span></button>
+  </div>
+</div>
+<p class="text-sm text-muted mb-3" id="mode-help">Score = auto × 2.5 + teleop × 1.5 + accuracy × 2 + climb level × 4 − spread × 0.5.</p>
+<ol id="list" class="grid gap-2"></ol>
+<div id="empty" class="hidden panel empty"><span class="material-symbols-outlined">format_list_numbered</span>No teams yet. Pick the active event in the Admin hub and scout some matches.</div>
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Alliance Pick List | FRC Scouting App</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        slate: { 850: '#151e2e', 900: '#0f172a' },
-                        blue: { 500: '#3b82f6', 600: '#2563eb' }
-                    }
-                }
-            }
-        }
-    </script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
-        rel="stylesheet" />
-    <!-- SortableJS for Drag and Drop -->
-    <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
-    <!-- html2pdf for PDF Export -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-        }
+<div id="note-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="note-title">
+  <form class="modal grid gap-3" id="note-form">
+    <h3 id="note-title" class="font-display font-bold text-2xl">Note</h3>
+    <textarea id="note-text" class="field min-h-[120px]" maxlength="500" placeholder="Why pick (or avoid) this team?"></textarea>
+    <div class="flex justify-end gap-2"><button type="button" class="btn btn-ghost" data-close="note-modal">Cancel</button><button class="btn btn-primary">Save note</button></div>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const YEAR = {{ selected_year|tojson }};
+const ROWS = {{ rows|tojson }};
+const byNum = Object.fromEntries(ROWS.map((r) => [r.team_number, r]));
+let state = { order: [], notes: {}, dnp: [], picked: [] };
+let noteFor = null, saveTimer = null;
 
-        .drag-handle {
-            cursor: grab;
-        }
+function orderedTeams() {
+  const seen = new Set();
+  const out = [];
+  state.order.forEach((n) => { if (byNum[n] && !seen.has(n)) { out.push(n); seen.add(n); } });
+  ROWS.forEach((r) => { if (!seen.has(r.team_number)) out.push(r.team_number); });
+  return out;
+}
 
-        .drag-handle:active {
-            cursor: grabbing;
-        }
+function render() {
+  const nums = orderedTeams();
+  document.getElementById('empty').classList.toggle('hidden', nums.length > 0);
+  const selMode = document.getElementById('selection-mode').checked;
+  let rank = 0;
+  document.getElementById('list').innerHTML = nums.map((n) => {
+    const r = byNum[n], dnp = state.dnp.includes(n), picked = state.picked.includes(n);
+    if (!dnp && !picked) rank++;
+    const note = state.notes[n];
+    return `<li data-n="${n}" class="panel flex items-center gap-3 px-3 py-2 ${dnp ? 'opacity-60 border-red/40' : ''} ${picked ? 'opacity-40' : ''}">
+      <span class="handle cursor-grab touch-none text-muted p-1" aria-label="Drag to reorder"><span class="material-symbols-outlined">drag_indicator</span></span>
+      <span class="w-7 text-center font-display font-bold text-xl ${rank <= 8 && !dnp && !picked ? 'text-accent-ink' : 'text-muted'}">${dnp || picked ? '–' : rank}</span>
+      <a href="/teams-dir?team=${n}" class="bumper text-lg ${picked ? 'line-through' : ''}">${n}</a>
+      <div class="min-w-0 flex-1">
+        <p class="font-semibold truncate ${picked ? 'line-through' : ''}">${esc(r.nickname || '')}</p>
+        <p class="text-sm text-muted truncate">${r.match_count ? `Auto ${r.auto_balls_avg} · Teleop ${r.teleop_balls_avg} · Climb ${Math.round(r.climb_rate)}% · ${r.match_count} m` : 'Not scouted yet'}${r.pit ? ' · ' + esc(r.pit.drivetrain || '') : ''}</p>
+        ${note ? `<p class="text-sm mt-0.5 text-accent-ink truncate">“${esc(note)}”</p>` : ''}
+      </div>
+      <span class="hidden sm:block font-display font-bold text-xl w-14 text-right">${r.power_score ? r.power_score.toFixed(1) : '—'}</span>
+      ${selMode ? `<button class="btn btn-sm ${picked ? 'btn-secondary' : 'btn-primary'}" data-act="picked">${picked ? 'Undo' : 'Picked'}</button>` : `
+      <button class="btn btn-ghost btn-sm btn-icon" data-act="note" title="Note"><span class="material-symbols-outlined ${note ? 'icon-fill text-accent-ink' : ''}">sticky_note_2</span></button>
+      <button class="btn btn-ghost btn-sm btn-icon ${dnp ? 'text-red' : ''}" data-act="dnp" title="${dnp ? 'Remove from do-not-pick' : 'Do not pick'}"><span class="material-symbols-outlined">block</span></button>`}
+    </li>`;
+  }).join('');
+}
 
-        .sortable-ghost {
-            opacity: 0.4;
-            background-color: #1e293b;
-            border: 2px dashed #3b82f6;
-        }
+function setSaved(d) {
+  document.getElementById('saved').textContent = d && d.updated_at ? `Saved ${new Date(d.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${d.updated_by ? ' by ' + d.updated_by : ''}` : 'Not saved yet';
+}
 
-        .sortable-drag {
-            cursor: grabbing !important;
-        }
-    </style>
-    <!-- Inject Global Translation Widget -->
-    <script src="/shared_assets/translator.js"></script>
-</head>
+function save() {
+  clearTimeout(saveTimer);
+  document.getElementById('saved').textContent = 'Saving…';
+  saveTimer = setTimeout(async () => {
+    try { setSaved(await api('/api/picklist', 'PUT', { year: YEAR, ...state })); }
+    catch (err) { toast(err.message, 'error'); document.getElementById('saved').textContent = 'Not saved — check your connection'; }
+  }, 500);
+}
 
-<body class="bg-slate-900 text-slate-300 min-h-screen">
+async function load() {
+  try { const d = await api('/api/picklist?year=' + YEAR); state = { order: d.order, notes: d.notes, dnp: d.dnp, picked: d.picked }; setSaved(d); }
+  catch (err) { toast(err.message, 'error'); }
+  render();
+}
 
-    <!-- Top Navigation -->
-    <nav class="bg-slate-800/80 backdrop-blur-md border-b border-slate-700/50 sticky top-0 z-40">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-16">
-                <div class="flex items-center gap-8">
-                    <a href="/head-scout-stats"
-                        class="flex items-center gap-3 text-white hover:text-blue-400 transition-colors">
-                        <span class="material-symbols-outlined text-blue-500">list_alt</span>
-                        <span class="font-bold text-lg tracking-tight">Strategy Pick List</span>
-                    </a>
+Sortable.create(document.getElementById('list'), {
+  handle: '.handle', animation: 150, delay: 0, ghostClass: 'opacity-30',
+  onEnd() { state.order = [...document.querySelectorAll('#list > li')].map((li) => +li.dataset.n); render(); save(); },
+});
 
-                    <div class="hidden md:flex space-x-1">
-                        <a href="/head-scout-stats"
-                            class="text-slate-300 hover:text-white hover:bg-slate-700/50 px-3 py-2 rounded-md text-sm font-medium transition-colors">Analytics
-                            Hub</a>
-                        <a href="/picklist"
-                            class="text-blue-400 bg-blue-500/10 px-3 py-2 rounded-md text-sm font-medium">Pick List</a>
-                    </div>
-                </div>
-
-                <div class="flex items-center gap-4">
-                    <button id="export-pdf-btn"
-                        class="flex items-center gap-2 bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white px-4 py-2 rounded-lg font-medium shadow-lg transition-all active:scale-95">
-                        <span class="material-symbols-outlined text-sm">picture_as_pdf</span>
-                        <span class="hidden sm:inline">Export PDF</span>
-                    </button>
-                    <a href="/"
-                        class="flex items-center gap-2 text-slate-400 hover:text-white transition-colors bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-sm font-medium border border-slate-700">
-                        <span class="material-symbols-outlined text-[18px]">logout</span>
-                        Exit Hub
-                    </a>
-                </div>
-            </div>
-        </div>
-    </nav>
-
-    <!-- Main Content -->
-    <main class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-
-        <div class="mb-8 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div>
-                <h1 class="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
-                    <span class="material-symbols-outlined text-blue-500 text-3xl">drag_indicator</span>
-                    Dynamic Pick List
-                </h1>
-                <p class="text-slate-400 mt-2 text-sm sm:text-base">
-                    Teams are Natives pre-sorted by their <b>Power Score</b> for the <b>{{ selected_year }}</b> season.
-                </p>
-            </div>
-            <div class="flex items-center gap-3">
-                <!-- Season Selector -->
-                <div class="flex items-center gap-2 bg-slate-800 border border-slate-700/50 rounded-lg px-3 py-1.5 shadow-lg transition-all hover:border-blue-500/50">
-                    <span class="material-symbols-outlined text-sm text-slate-400">calendar_month</span>
-                    <select id="season-select" onchange="window.location.href='/picklist?year='+this.value" class="bg-transparent border-none focus:ring-0 text-sm font-bold text-slate-300 cursor-pointer pr-8 py-0.5">
-                        {% for year in seasons %}
-                        <option value="{{ year }}" {% if year == selected_year %}selected{% endif %}>Season {{ year }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <button id="reset-list-btn"
-                    class="flex items-center gap-2 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-lg text-sm font-medium border border-slate-700 transition-all active:scale-95">
-                    <span class="material-symbols-outlined text-[18px]">restart_alt</span>
-                    Reset Order
-                </button>
-            </div>
-        </div>
-
-        <!-- Pick List Container (Export Target) -->
-        <div id="pdf-container" class="bg-slate-850 rounded-2xl border border-slate-700/50 shadow-2xl p-6">
-
-            <div class="flex justify-between items-center border-b border-slate-700/50 pb-4 mb-4 px-2">
-                <h2 class="text-xl font-bold text-white">Alliance Selection Board</h2>
-                <div class="text-sm text-slate-400"><span id="saved-status"
-                        class="text-emerald-400 flex items-center gap-1 opacity-0 transition-opacity duration-300"><span
-                            class="material-symbols-outlined text-sm">cloud_done</span> Saved</span></div>
-            </div>
-
-            <!-- Header Row -->
-            <div
-                class="grid grid-cols-[50px_80px_1fr_auto] sm:grid-cols-[50px_100px_3fr_1fr_1fr_1fr_auto] gap-4 px-4 py-2 text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-                <div class="text-center">Rank</div>
-                <div>Team</div>
-                <div class="hidden sm:block">Performance Profile</div>
-                <div class="hidden sm:block text-right">Auto Avg</div>
-                <div class="hidden sm:block text-right">Teleop Avg</div>
-                <div class="hidden sm:block text-right">Power</div>
-                <div class="text-center pr-2">Notes</div>
-            </div>
-
-            <!-- Sortable List -->
-            <ul id="team-list" class="flex flex-col gap-2">
-                <!-- Javascript will populate rows here -->
-            </ul>
-
-        </div>
-
-        <div class="mt-12 text-center text-sm text-slate-500">
-            <p>Pick list data is saved locally to your browser via localStorage.</p>
-            <p>Export to PDF before clearing your browser cache.</p>
-        </div>
-
-    </main>
-
-    <!-- Passing server data to client -->
-    <script id="server-data" type="application/json">
-        {{ sorted_teams_json | safe }}
-    </script>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            const rawData = document.getElementById('server-data').textContent;
-            let preSortedTeams = [];
-            try { preSortedTeams = JSON.parse(rawData); } catch (e) { console.error("Data parse error", e); }
-
-            const listContainer = document.getElementById('team-list');
-            const saveStatusIndicator = document.getElementById('saved-status');
-            const STORAGE_KEY = 'scout_picklist_order_v2_2026';
-            const NOTES_KEY = 'scout_picklist_notes_v2_2026';
-
-            // Load saved state or default
-            let savedOrder = JSON.parse(localStorage.getItem(STORAGE_KEY));
-            let savedNotes = JSON.parse(localStorage.getItem(NOTES_KEY)) || {};
-
-            // Render Teams
-            function renderList() {
-                listContainer.innerHTML = '';
-
-                // Determine display order: user custom order OR default power sort
-                let teamsToRender = [];
-                if (savedOrder && savedOrder.length > 0) {
-                    // Reconstruct from saved order
-                    savedOrder.forEach(teamNum => {
-                        const team = preSortedTeams.find(t => t.team_number == teamNum);
-                        if (team) teamsToRender.push(team);
-                    });
-                    // Add any new teams that weren't saved in local storage to the bottom
-                    preSortedTeams.forEach(t => {
-                        if (!savedOrder.includes(t.team_number.toString())) teamsToRender.push(t);
-                    });
-                } else {
-                    teamsToRender = preSortedTeams;
-                }
-
-                teamsToRender.forEach((team, index) => {
-                    const row = document.createElement('li');
-                    row.className = "group bg-slate-800 hover:bg-slate-700/80 border border-slate-700/50 rounded-xl p-3 flex items-center gap-4 transition-colors cursor-default";
-                    row.dataset.id = team.team_number;
-
-                    const noteText = savedNotes[team.team_number] || '';
-                    const hasNote = noteText.length > 0;
-
-                    row.innerHTML = `
-                        <!-- Drag Handle & Rank -->
-                        <div class="drag-handle w-[40px] flex items-center justify-center text-slate-500 group-hover:text-white transition-colors">
-                            <span class="material-symbols-outlined text-xl">drag_indicator</span>
-                        </div>
-                        <div class="w-[30px] text-center font-bold text-lg rank-number ${index < 8 ? 'text-emerald-400' : 'text-slate-400'}">
-                            ${index + 1}
-                        </div>
-
-                        <!-- Team Number -->
-                        <div class="w-[60px] sm:w-[80px]">
-                            <span class="bg-blue-500/10 border border-blue-500/20 text-blue-400 px-3 py-1.5 rounded-lg font-mono font-bold text-lg block text-center">
-                                ${team.team_number}
-                            </span>
-                        </div>
-
-                        <!-- Profile (Mobile hidden) -->
-                        <div class="flex-1 hidden sm:flex flex-col justify-center">
-                            <div class="flex items-center gap-4">
-                                <div class="flex items-center gap-2">
-                                    <span class="text-xs font-bold text-slate-500 uppercase">Accuracy:</span>
-                                    <span class="text-sm font-bold text-slate-300">${team.accuracy_avg}/5</span>
-                                    <div class="h-1.5 w-16 bg-slate-900 rounded-full overflow-hidden">
-                                        <div class="h-full bg-blue-500 rounded-full" style="width: ${(team.accuracy_avg / 5) * 100}%"></div>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-2 border-l border-slate-700/50 pl-4 text-[10px] font-bold text-slate-400">
-                                    <span class="material-symbols-outlined text-[14px]">settings</span>
-                                    ${team.pit ? `${team.pit.drivetrain} • ${team.pit.motors}` : 'No Pit Data'}
-                                </div>
-                            </div>
-                            <div class="text-[10px] font-bold text-slate-500 mt-1 flex gap-4 uppercase tracking-wider">
-                                <span>Climb Rate: <span class="${team.climb_rate > 50 ? 'text-emerald-400' : 'text-slate-400'}">${team.climb_rate}%</span></span>
-                                <span>Matches: <span class="text-slate-300">${team.match_count}</span></span>
-                            </div>
-                            <!-- Note Text Display -->
-                            <div class="team-note-display text-xs font-bold text-rose-400 mt-1.5 px-2 py-1 bg-rose-500/10 rounded border border-rose-500/20 ${hasNote ? 'block' : 'hidden'}">
-                                ⚠️ ${noteText}
-                            </div>
-                        </div>
-
-                        <!-- Mini Note Display (Mobile only) -->
-                        <div class="flex-1 sm:hidden">
-                            <div class="team-note-display text-xs font-medium text-red-400 ${hasNote ? 'block' : 'hidden'}">
-                                ⚠️ ${noteText}
-                            </div>
-                        </div>
-
-                        <!-- Stats (Mobile hidden) -->
-                        <div class="hidden sm:block text-right w-[80px] font-mono font-semibold text-indigo-300">
-                            ${team.auto_balls_avg}
-                        </div>
-                        <div class="hidden sm:block text-right w-[80px] font-mono font-semibold text-emerald-300">
-                            ${team.teleop_balls_avg}
-                        </div>
-                        <div class="hidden sm:block w-[120px] text-right font-mono font-bold">
-                            ${(team.power_score === 0.0 && team.tba_rank !== undefined)
-                            ? `<span class="text-sm text-slate-400 font-medium">TBA Rank: </span><span class="text-amber-400 text-lg">${team.tba_rank === 999 ? 'N/A' : team.tba_rank}</span>`
-                            : `<span class="text-amber-400 text-lg">${team.power_score}</span>`
-                        }
-                        </div>
-
-                        <!-- Actions -->
-                        <div class="pr-2 pl-4 border-l border-slate-700/50">
-                            <button onclick="editTeamNote('${team.team_number}')" class="p-2 rounded-lg hover:bg-slate-600 transition-colors ${hasNote ? 'text-red-400 bg-red-500/10 hover:bg-red-500/20' : 'text-slate-400 hover:text-white'}" title="Add/Edit Note">
-                                <span class="material-symbols-outlined text-[20px]">${hasNote ? 'edit_note' : 'note_add'}</span>
-                            </button>
-                        </div>
-                    `;
-                    listContainer.appendChild(row);
-                });
-            }
-
-            // Initialize SortableJS
-            const sortable = new Sortable(listContainer, {
-                handle: '.drag-handle',
-                animation: 250,
-                ghostClass: 'sortable-ghost',
-                dragClass: 'sortable-drag',
-                onEnd: function (evt) {
-                    updateRanksAndSave();
-                }
-            });
-
-            // Update Numbers and Save to LocalStorage
-            function updateRanksAndSave() {
-                const rows = listContainer.children;
-                const newOrderArr = [];
-                for (let i = 0; i < rows.length; i++) {
-                    // Update Rank Number UI
-                    const rankElem = rows[i].querySelector('.rank-number');
-                    rankElem.innerText = i + 1;
-                    if (i < 8) { rankElem.className = 'w-[30px] text-center font-bold text-lg rank-number text-emerald-400'; }
-                    else { rankElem.className = 'w-[30px] text-center font-bold text-lg rank-number text-slate-400'; }
-
-                    // Push ID to array
-                    newOrderArr.push(rows[i].dataset.id);
-                }
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(newOrderArr));
-                flashSaveIndicator();
-            }
-
-            // Global Note Edit Function
-            window.editTeamNote = function (teamNum) {
-                const currentNote = savedNotes[teamNum] || '';
-                const newNote = prompt(`Add a red warning note for Team ${teamNum} (leave blank to remove):`, currentNote);
-
-                if (newNote !== null) {
-                    if (newNote.trim() === '') {
-                        delete savedNotes[teamNum];
-                    } else {
-                        savedNotes[teamNum] = newNote.trim();
-                    }
-                    localStorage.setItem(NOTES_KEY, JSON.stringify(savedNotes));
-                    renderList(); // Quickly re-render to show updated note badge
-                    flashSaveIndicator();
-                }
-            };
-
-            // UX Save Indicator
-            function flashSaveIndicator() {
-                saveStatusIndicator.classList.remove('opacity-0');
-                setTimeout(() => { saveStatusIndicator.classList.add('opacity-0'); }, 2000);
-            }
-
-            // Reset Logic
-            document.getElementById('reset-list-btn').addEventListener('click', () => {
-                if (confirm("Are you sure you want to revert to the default algorithmic Power Score order? This will wipe your custom drag-and-drop arrangement.")) {
-                    localStorage.removeItem(STORAGE_KEY);
-                    savedOrder = null;
-                    renderList();
-                }
-            });
-
-            // PDF Export Logic
-            document.getElementById('export-pdf-btn').addEventListener('click', () => {
-                const element = document.getElementById('pdf-container');
-                const opt = {
-                    margin: 10,
-                    filename: 'FRC_Alliance_Pick_List.pdf',
-                    image: { type: 'jpeg', quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true, backgroundColor: '#0f172a' },
-                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-                };
-
-                // Visual tweaks right before screenshot
-                element.style.padding = '10px';
-                html2pdf().set(opt).from(element).save().then(() => {
-                    element.style.padding = '24px'; // Restore padding
-                });
-            });
-
-            // Initial Execution
-            renderList();
-        });
-    </script>
-</body>
-
-</html>
+document.getElementById('list').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const n = +b.closest('li').dataset.n;
+  const toggle = (arr) => (arr.includes(n) ? arr.filter((x) => x !== n) : [...arr, n]);
+  if (b.dataset.act === 'dnp') state.dnp = toggle(state.dnp);
+  if (b.dataset.act === 'picked') state.picked = toggle(state.picked);
+  if (b.dataset.act === 'note') { noteFor = n; document.getElementById('note-title').textContent = 'Note for ' + n; document.getElementById('note-text').value = state.notes[n] || ''; openModal('note-modal'); return; }
+  if (!state.order.length) state.order = orderedTeams();
+  render(); save();
+});
+document.getElementById('note-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = document.getElementById('note-text').value.trim();
+  if (v) state.notes[noteFor] = v; else delete state.notes[noteFor];
+  closeModal('note-modal'); render(); save();
+});
+document.getElementById('selection-mode').addEventListener('change', render);
+document.getElementById('refresh').addEventListener('click', load);
+document.getElementById('reset').addEventListener('click', async () => {
+  if (!confirm('Reset the order, notes and do-not-pick list for everyone?')) return;
+  try { await api('/api/picklist?year=' + YEAR, 'DELETE'); state = { order: [], notes: {}, dnp: [], picked: [] }; setSaved(null); render(); toast('Pick list reset', 'success'); }
+  catch (err) { toast(err.message, 'error'); }
+});
+load();
+</script>
+{% endblock %}

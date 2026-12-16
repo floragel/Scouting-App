@@ -1,218 +1,241 @@
-import os
 import datetime
-import tempfile
-from flask import Blueprint, request, jsonify, session
-from werkzeug.security import generate_password_hash, check_password_hash
-import cloudinary
+import secrets
+
 import cloudinary.uploader
-from models import db, User
+from flask import Blueprint, jsonify, request, session
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from models import Team, User, db, utcnow
+from security import (PUBLISHED_DEFAULT_PASSWORDS, clear_rate_limit, client_ip, current_user, hash_token, login_required,
+                      login_user, logout_user, normalize_email, password_problem, rate_limited,
+                      valid_email)
+from uploads import upload_image, UploadError
 
 auth_bp = Blueprint('auth', __name__)
 
-basedir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+# A hash to compare against when the email does not exist (constant-time-ish login)
+_DUMMY_HASH = generate_password_hash(secrets.token_hex(16))
 
 
-# --- Auth Routes ---
+def _json():
+    return request.get_json(silent=True) or {}
+
 
 @auth_bp.route('/api/auth/register', methods=['POST'])
 def register():
-    data = request.json
-    email = data.get('email')
-    password = data.get('password')
-    name = data.get('name')
+    data = _json()
+    email = normalize_email(data.get('email'))
+    password = data.get('password') or ''
+    name = (data.get('name') or '').strip()[:100]
 
-    if not all([email, password, name]):
-        return jsonify({'error': 'Missing required fields'}), 400
+    if rate_limited(f'register:{client_ip()}', 10, 3600):
+        return jsonify({'error': 'Too many accounts created from this network. Try again later.'}), 429
+    if not name or not email or not password:
+        return jsonify({'error': 'Name, email and password are required'}), 400
+    if not valid_email(email):
+        return jsonify({'error': 'Please enter a valid email address'}), 400
+    problem = password_problem(password)
+    if problem:
+        return jsonify({'error': problem}), 400
+    if User.query.filter(db.func.lower(User.email) == email).first():
+        return jsonify({'error': 'An account with this email already exists'}), 409
 
-    if User.query.filter_by(email=email).first():
-        return jsonify({'error': 'Email already registered'}), 400
-
-    password_hash = generate_password_hash(password)
-    user = User(email=email, password_hash=password_hash, password_plain=password, name=name, last_login=datetime.datetime.now())
+    user = User(email=email, name=name, password_hash=generate_password_hash(password),
+                role='Stand Scout', status='pending',
+                join_date=datetime.date.today().isoformat())
     db.session.add(user)
+    db.session.flush()
+    login_user(user)
     db.session.commit()
+    return jsonify({'message': 'Account created', 'user': user.to_dict(include_private=True)}), 201
 
-    session.permanent = True
-    session['user_id'] = user.id
-    return jsonify({'message': 'Registered and logged in successfully.', 'user': user.to_dict()}), 201
 
 @auth_bp.route('/api/auth/login', methods=['POST'])
 def login():
-    data = request.json
-    email = data.get('email')
-    password = data.get('password')
+    data = _json()
+    email = normalize_email(data.get('email'))
+    password = data.get('password') or ''
 
-    user = User.query.filter_by(email=email).first()
-    if not user or not check_password_hash(user.password_hash, password):
+    bucket_ip = f'login-ip:{client_ip()}'
+    bucket_email = f'login-email:{email}'
+    if rate_limited(bucket_ip, 30, 900) or rate_limited(bucket_email, 8, 900):
+        return jsonify({'error': 'Too many login attempts. Wait 15 minutes and try again.'}), 429
+
+    user = User.query.filter(db.func.lower(User.email) == email).first() if email else None
+    if user is None:
+        check_password_hash(_DUMMY_HASH, password)
+        return jsonify({'error': 'Invalid email or password'}), 401
+    if not check_password_hash(user.password_hash, password):
         return jsonify({'error': 'Invalid email or password'}), 401
 
-    session.permanent = True
-    session['user_id'] = user.id
-    user.last_login = datetime.datetime.now()
+    clear_rate_limit(bucket_email)
+    login_user(user)
+    if password in PUBLISHED_DEFAULT_PASSWORDS or len(password) < 8:
+        session['must_change_pw'] = True
     db.session.commit()
-    return jsonify({'message': 'Logged in successfully', 'user': user.to_dict()}), 200
+    return jsonify({'message': 'Logged in', 'user': user.to_dict(include_private=True),
+                    'redirect': '/profile?change_password=1' if session.get('must_change_pw')
+                    else ('/dashboard' if user.is_active_member else '/onboarding')}), 200
 
-@auth_bp.route('/api/auth/setup-admin', methods=['POST'])
-def setup_admin():
-    # Only allow if SETUP_SECRET is defined in environment to prevent abuse
-    expected_secret = os.environ.get('SETUP_SECRET')
-    if not expected_secret:
-        return jsonify({'error': 'Setup endpoint is disabled. Contact server administrator.'}), 403
-        
-    data = request.json
-    provided_secret = data.get('setup_secret')
-    email = data.get('email')
-    team_number = data.get('team_number')
-    
-    if not provided_secret or str(provided_secret).strip() != str(expected_secret).strip():
-        return jsonify({'error': 'Invalid setup secret'}), 401
-        
-    user = User.query.filter_by(email=email).first()
-    if not user:
-        return jsonify({'error': 'User not found. Register an account first.'}), 404
-        
-    from models import Team, db
-    import secrets, string
-    
-    team = Team.query.filter_by(team_number=team_number).first()
-    if not team:
-        new_code = f"{''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(4))}{team_number}"
-        team = Team(team_number=team_number, tba_key=f"frc{team_number}", team_name=f"Team {team_number}", nickname=f"Team {team_number}", access_code=new_code)
-        db.session.add(team)
-        db.session.commit()
-    elif not team.tba_key:
-        team.tba_key = f"frc{team_number}"
-        db.session.commit()
-        
-    user.role = 'Admin'
-    user.status = 'active'
-    user.team_id = team.id
-    db.session.commit()
-    
-    return jsonify({
-        'message': f"Success! {email} is now an Admin.",
-        'team_access_code': team.access_code
-    }), 200
-
-@auth_bp.route('/api/auth/forgot-password', methods=['POST'])
-def forgot_password():
-    data = request.json
-    email = data.get('email')
-    
-    if not email:
-        return jsonify({'error': 'Email is required'}), 400
-    
-    user = User.query.filter_by(email=email).first()
-    if not user:
-        # Don't reveal if email exists or not for security
-        return jsonify({'message': 'If this email exists, a reset link has been generated. Check with your admin.'}), 200
-    
-    import secrets
-    token = secrets.token_urlsafe(32)
-    user.reset_token = token
-    user.reset_token_expiry = datetime.datetime.now() + datetime.timedelta(hours=1)
-    db.session.commit()
-    
-    # Print the reset link to the server console (no email server needed)
-    reset_url = f"/reset-password?token={token}"
-    print(f"\n{'='*60}")
-    print(f"🔑 PASSWORD RESET for {email}")
-    print(f"   Reset URL: {reset_url}")
-    print(f"   Token expires in 1 hour")
-    print(f"{'='*60}\n")
-    
-    return jsonify({
-        'message': 'If this email exists, a reset link has been generated.',
-        'reset_url': reset_url  # In production, remove this and send by email
-    }), 200
-
-@auth_bp.route('/api/auth/reset-password', methods=['POST'])
-def reset_password():
-    data = request.json
-    token = data.get('token')
-    new_password = data.get('new_password')
-    
-    if not token or not new_password:
-        return jsonify({'error': 'Token and new password are required'}), 400
-    
-    if len(new_password) < 3:
-        return jsonify({'error': 'Password must be at least 3 characters'}), 400
-    
-    user = User.query.filter_by(reset_token=token).first()
-    if not user:
-        return jsonify({'error': 'Invalid or expired reset token'}), 400
-    
-    if user.reset_token_expiry and user.reset_token_expiry < datetime.datetime.now():
-        user.reset_token = None
-        user.reset_token_expiry = None
-        db.session.commit()
-        return jsonify({'error': 'Reset token has expired. Please request a new one.'}), 400
-    
-    user.password_hash = generate_password_hash(new_password)
-    user.password_plain = new_password
-    user.reset_token = None
-    user.reset_token_expiry = None
-    db.session.commit()
-    
-    return jsonify({'message': 'Password reset successfully. You can now log in.'}), 200
 
 @auth_bp.route('/api/auth/logout', methods=['POST'])
 def logout():
-    session.pop('user_id', None)
-    return jsonify({'message': 'Logged out successfully'}), 200
+    logout_user()
+    return jsonify({'message': 'Logged out'}), 200
+
+
+@auth_bp.route('/api/auth/forgot-password', methods=['POST'])
+def forgot_password():
+    """There is no email server: tell the user to ask an admin.
+
+    Admins generate a one-time reset link from the Admin Hub
+    (POST /api/admin/users/<id>/reset-link). The link is never returned
+    to an anonymous requester — doing so allowed anyone to take over
+    any account just by knowing its email.
+    """
+    return jsonify({'message': 'Ask a team admin (Admin Hub → Members → Reset password) '
+                               'to generate a reset link for you.'}), 200
+
+
+@auth_bp.route('/api/auth/reset-password', methods=['POST'])
+def reset_password():
+    data = _json()
+    token = data.get('token') or ''
+    new_password = data.get('new_password') or ''
+
+    if rate_limited(f'reset:{client_ip()}', 20, 3600):
+        return jsonify({'error': 'Too many attempts. Try again later.'}), 429
+    if not token:
+        return jsonify({'error': 'Reset token missing'}), 400
+    problem = password_problem(new_password)
+    if problem:
+        return jsonify({'error': problem}), 400
+
+    user = User.query.filter_by(reset_token=hash_token(token)).first()
+    if user is None or not user.reset_token_expiry or user.reset_token_expiry < utcnow():
+        return jsonify({'error': 'This reset link is invalid or has expired. Ask an admin for a new one.'}), 400
+
+    user.password_hash = generate_password_hash(new_password)
+    user.reset_token = None
+    user.reset_token_expiry = None
+    user.session_version = (user.session_version or 0) + 1
+    db.session.commit()
+    return jsonify({'message': 'Password updated. You can now sign in.'}), 200
+
 
 @auth_bp.route('/api/user/me', methods=['GET', 'PUT'])
+@login_required
 def user_me():
-    if 'user_id' not in session:
-        return jsonify({'error': 'Not logged in'}), 401
+    user = current_user()
+    if request.method == 'GET':
+        return jsonify(user.to_dict(include_private=True, include_team_code=user.is_admin)), 200
 
-    user = User.query.get(session['user_id'])
-    if not user:
-        return jsonify({'error': 'User not found'}), 404
+    data = _json()
+    if 'name' in data:
+        name = (data.get('name') or '').strip()[:100]
+        if not name:
+            return jsonify({'error': 'Name cannot be empty'}), 400
+        user.name = name
 
-    if request.method == 'PUT':
-        data = request.json
-        if 'name' in data:
-            user.name = data['name']
-        if 'email' in data:
-            user.email = data['email']
+    wants_email_change = 'email' in data and normalize_email(data['email']) != user.email
+    wants_password_change = bool(data.get('new_password'))
+    if wants_email_change or wants_password_change:
+        # Sensitive changes require the current password
+        if not check_password_hash(user.password_hash, data.get('current_password') or ''):
+            return jsonify({'error': 'Current password is incorrect'}), 400
 
-        if 'new_password' in data and data['new_password']:
-            current_pass = data.get('current_password')
-            if not current_pass or not check_password_hash(user.password_hash, current_pass):
-                return jsonify({'error': 'Current password is incorrect'}), 400
-            user.password_hash = generate_password_hash(data['new_password'])
-            user.password_plain = data['new_password']
+    if wants_email_change:
+        email = normalize_email(data['email'])
+        if not valid_email(email):
+            return jsonify({'error': 'Please enter a valid email address'}), 400
+        if User.query.filter(db.func.lower(User.email) == email, User.id != user.id).first():
+            return jsonify({'error': 'That email is already used by another account'}), 409
+        user.email = email
 
-        db.session.commit()
-        return jsonify({'message': 'Profile updated successfully', 'user': user.to_dict()}), 200
+    if wants_password_change:
+        problem = password_problem(data['new_password'])
+        if problem:
+            return jsonify({'error': problem}), 400
+        user.password_hash = generate_password_hash(data['new_password'])
+        user.session_version = (user.session_version or 0) + 1
+        login_user(user)  # keep this device signed in, log out the others
+        session.pop('must_change_pw', None)
 
-    return jsonify(user.to_dict()), 200
+    db.session.commit()
+    return jsonify({'message': 'Profile updated', 'user': user.to_dict(include_private=True)}), 200
+
 
 @auth_bp.route('/api/user/upload-profile-picture', methods=['POST'])
+@login_required
 def upload_profile_picture():
-    if 'user_id' not in session:
-        return jsonify({'error': 'Not logged in'}), 401
-    user = User.query.get(session['user_id'])
+    user = current_user()
+    file = request.files.get('profile_picture')
+    try:
+        url = upload_image(file, folder='profiles', public_id=f'user_{user.id}', overwrite=True)
+    except UploadError as e:
+        return jsonify({'error': str(e)}), 400
+    user.profile_picture = url
+    db.session.commit()
+    return jsonify({'message': 'Profile picture updated', 'url': url}), 200
 
-    if 'profile_picture' not in request.files:
-        return jsonify({'error': 'No file part'}), 400
 
-    file = request.files['profile_picture']
-    if file.filename == '':
-        return jsonify({'error': 'No selected file'}), 400
+@auth_bp.route('/api/team/join', methods=['POST'])
+@login_required
+def join_team():
+    user = current_user()
+    data = _json()
+    access_code = (data.get('access_code') or '').strip()
+    try:
+        team_number = int(data.get('team_number'))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Enter a valid team number'}), 400
 
-    if file:
-        try:
-            upload_result = cloudinary.uploader.upload(
-                file,
-                folder="profiles",
-                public_id=f"user_{user.id}_{int(datetime.datetime.now().timestamp())}",
-                overwrite=True
-            )
-            user.profile_picture = upload_result['secure_url']
-            db.session.commit()
-            return jsonify({'message': 'Profile picture uploaded successfully', 'url': user.profile_picture}), 200
-        except Exception as e:
-            print(f"Cloudinary upload error: {e}")
-            return jsonify({'error': 'Failed to upload image to cloud storage', 'details': str(e)}), 500
+    if rate_limited(f'join:{user.id}', 10, 3600) or rate_limited(f'join-ip:{client_ip()}', 30, 3600):
+        return jsonify({'error': 'Too many attempts. Try again in an hour.'}), 429
+
+    team = Team.query.filter_by(team_number=team_number).first()
+    if team is None or not team.access_code or \
+            not secrets.compare_digest(team.access_code.upper(), access_code.upper()):
+        return jsonify({'error': 'Team number or access code is incorrect'}), 403
+
+    user.team_id = team.id
+    user.status = 'pending'
+    db.session.commit()
+    return jsonify({'message': 'Request sent! An admin of your team must approve you.'}), 200
+
+
+@auth_bp.route('/api/auth/setup-admin', methods=['POST'])
+def setup_admin():
+    """Bootstrap the first admin of a team. Disabled unless SETUP_SECRET is set.
+
+    Remove SETUP_SECRET from the environment once your first admin exists.
+    """
+    import os
+    from security import generate_access_code
+    expected = os.environ.get('SETUP_SECRET', '')
+    if not expected:
+        return jsonify({'error': 'Setup endpoint is disabled.'}), 403
+    if rate_limited(f'setup:{client_ip()}', 5, 3600):
+        return jsonify({'error': 'Too many attempts.'}), 429
+    data = _json()
+    if not secrets.compare_digest(str(data.get('setup_secret') or ''), expected):
+        return jsonify({'error': 'Invalid setup secret'}), 401
+    email = normalize_email(data.get('email'))
+    user = User.query.filter(db.func.lower(User.email) == email).first()
+    if user is None:
+        return jsonify({'error': 'User not found. Register an account first.'}), 404
+    try:
+        team_number = int(data.get('team_number'))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid team number'}), 400
+    team = Team.query.filter_by(team_number=team_number).first()
+    if team is None:
+        team = Team(team_number=team_number, tba_key=f'frc{team_number}', team_name=f'Team {team_number}')
+        db.session.add(team)
+    if not team.access_code:
+        team.access_code = generate_access_code(team_number)
+    user.team = team
+    user.role = 'Admin'
+    user.status = 'active'
+    db.session.commit()
+    return jsonify({'message': f'{email} is now an Admin.', 'team_access_code': team.access_code}), 200

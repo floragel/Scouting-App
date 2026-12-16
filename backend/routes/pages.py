@@ -1,465 +1,324 @@
-import os
-import json
-import requests
-import time
-from flask import Blueprint, session, redirect, url_for, send_from_directory, render_template_string, request, jsonify
-from models import db, User, ScoutAssignment, MatchScoutData, PitScoutData, Event, Team
+"""Server-rendered pages."""
+from flask import Blueprint, abort, redirect, render_template, request, url_for
+
 import frc_api
-from frc_api import TBAHandler, BASE_URL, HEADERS
-from .admin import check_admin
+import services
+from models import Event, ScoutAssignment, Team, User, db, utcnow
+from security import admin_required, current_user, login_required, member_required
 
 pages_bp = Blueprint('pages', __name__)
-basedir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-APP_VERSION = "2.0.26"
 
-@pages_bp.route('/login')
-def login_page():
-    if 'user_id' in session:
-        user = User.query.get(session['user_id'])
-        if user and not user.team_id:
-            return redirect(url_for('pages.onboarding_page'))
-        return redirect(url_for('pages.home'))
-    return send_from_directory(os.path.join(basedir, '../frontend/pages/auth'), 'code.html')
 
-@pages_bp.route('/reset-password')
-def reset_password_page():
-    return send_from_directory(os.path.join(basedir, '../frontend/pages/auth'), 'code.html')
+def _year():
+    seasons = services.seasons()
+    year = request.args.get('year', type=int)
+    return (year if year in seasons else seasons[0]), seasons
 
-@pages_bp.route('/register')
-def register_page():
-    if 'user_id' in session:
-        user = User.query.get(session['user_id'])
-        if user and not user.team_id:
-            return redirect(url_for('pages.onboarding_page'))
-        return redirect(url_for('pages.home'))
-    return send_from_directory(os.path.join(basedir, '../frontend/pages/auth'), 'code.html')
 
-@pages_bp.route('/onboarding')
-def onboarding_page():
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    return send_from_directory(os.path.join(basedir, '../frontend/pages/onboarding'), 'code.html')
+def _safe_next(target):
+    if target and target.startswith('/') and not target.startswith('//') and '\\' not in target:
+        return target
+    return None
 
-@pages_bp.route('/profile')
-def profile_page():
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    user = User.query.get(session['user_id'])
-    template_path = os.path.join(basedir, '../frontend/pages/profile/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(f.read(), user=user, version=APP_VERSION)
 
-@pages_bp.route('/admin-hub')
-def admin_page():
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    user = User.query.get(session['user_id'])
-    if not user or not user.is_admin:
-        return redirect(url_for('pages.scout_dashboard'))
-    
-    import datetime
-    selected_year = request.args.get('year', 2026, type=int)
-    
-    # Get available seasons for the team or general
-    tba = TBAHandler()
-    team_key = user.team.tba_key if (user.team and user.team.tba_key) else (f"frc{user.team.team_number}" if user.team else 'frc6622')
-    
-    seasons = [2026, 2025, 2024] # Default simple list
-    try:
-        import requests
-        from frc_api import BASE_URL, HEADERS
-        y_res = requests.get(f"{BASE_URL}/team/{team_key}/years_participated", headers=HEADERS, timeout=5)
-        if y_res.status_code == 200:
-            seasons = sorted(y_res.json(), reverse=True)
-    except: pass
-
-    team_members = []
-    if user.team_id:
-        team_members = User.query.filter_by(team_id=user.team_id).all()
-        
-    if not team_members:
-        team_members = User.query.all()
-        
-    members_data = []
-    for m in team_members:
-        m_dict = m.to_dict()
-        m_dict['matches_scouted'] = MatchScoutData.query.filter_by(scouter_id=m.id).count()
-        members_data.append(m_dict)
-    
-    assignments = ScoutAssignment.query.filter(ScoutAssignment.match_key.like(f"{selected_year}%")).all()
-    assignments_data = [a.to_dict() for a in assignments]
-    
-    event_matches = []
-    current_event_key = ""
-    
-    # Try to find matches for the selected year
-    try:
-        import requests
-        from frc_api import BASE_URL, HEADERS
-        # Find events for the team in the selected year
-        e_res = requests.get(f"{BASE_URL}/team/{team_key}/events/{selected_year}/simple", headers=HEADERS, timeout=5)
-        if e_res.status_code == 200 and e_res.json():
-            events = sorted(e_res.json(), key=lambda x: x['end_date'], reverse=True)
-            if events:
-                current_event_key = events[0]['key']
-                for e in events:
-                    em = frc_api.get_event_matches(e['key'])
-                    if em:
-                        # Relax requirement for 'time' - use match_number as fallback sort
-                        valid_matches = [m for m in em if m.get('match_number')]
-                        valid_matches.sort(key=lambda x: (x.get('time') or 0, x.get('match_number') or 0))
-                        event_matches = valid_matches
-                        current_event_key = e['key']
-                        if event_matches: break
-    except Exception as e:
-        print(f"Admin match fetching error: {e}")
-
-    # Final fallback: if no matches for selected year but it was 2026, try 2025 automatically?
-    # No, let the user select it now that we have the selector.
-
-    template_path = os.path.join(basedir, '../frontend/pages/admin/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(
-            f.read(), 
-            user=user,
-            team_members=members_data, 
-            users_json=json.dumps(members_data),
-            assignments=assignments_data, 
-            assignments_json=json.dumps(assignments_data),
-            event_matches=event_matches,
-            current_event_key=current_event_key,
-            seasons=seasons,
-            selected_year=selected_year,
-            version=APP_VERSION
-        )
-
-@pages_bp.route('/scout-dashboard')
-def scout_dashboard():
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    
-    user = User.query.get(session['user_id'])
-    is_admin = user.is_admin
-    
-    tba = TBAHandler()
-    team_key = user.team.tba_key if (user.team and user.team.tba_key) else (f"frc{user.team.team_number}" if user.team else 'frc6622')
-    seasons = [2026, 2025, 2024]
-    try:
-        import requests
-        from frc_api import BASE_URL, HEADERS
-        y_res = requests.get(f"{BASE_URL}/team/{team_key}/years_participated", headers=HEADERS, timeout=5)
-        if y_res.status_code == 200:
-            seasons = sorted(y_res.json(), reverse=True)
-    except: pass
-    
-    selected_year = request.args.get('year', 2026, type=int)
-
-    assignments = []
-    matches_scouted = 0
-    if not is_admin:
-        assignment_type_filter = 'Pit' if user.has_role('Pit Scout') else 'Match'
-        assign_records = ScoutAssignment.query.filter(
-            ScoutAssignment.user_id == user.id,
-            ScoutAssignment.status == 'Pending',
-            ScoutAssignment.assignment_type == assignment_type_filter,
-            ScoutAssignment.match_key.like(f"{selected_year}%")
-        ).all()
-        assignments = [a.to_dict() for a in assign_records]
-        
-        if user.has_role('Pit Scout'):
-            matches_scouted = PitScoutData.query.filter_by(scouter_id=user.id).count() if hasattr(PitScoutData, 'scouter_id') else 0
-        else:
-            matches_scouted = MatchScoutData.query.filter_by(scouter_id=user.id).count()
-
-    team_status = None
-    if user.team and user.team.team_number:
-        home_team_tba_key = f"frc{user.team.team_number}"
-        team_status = tba.get_team_status(home_team_tba_key)
-    
-    if is_admin:
-        user_performance = {'matches_scouted': '-', 'accuracy': 'Admin'}
-    else:
-        accuracy = 'High' if matches_scouted > 20 else 'Medium' if matches_scouted > 5 else 'Low'
-        user_performance = {'matches_scouted': matches_scouted, 'accuracy': accuracy}
-        
-    event_matches = []
-    live_match = "TBD"
-    dashboard_note = f"Welcome to clear the field! Have a great event, {user.name.split()[0] if user.name else 'Scout'}!"
-    
-    try:
-        import requests
-        from frc_api import BASE_URL, HEADERS
-        e_res = requests.get(f"{BASE_URL}/team/{team_key}/events/{selected_year}/simple", headers=HEADERS, timeout=5)
-        if e_res.status_code == 200 and e_res.json():
-            events = sorted(e_res.json(), key=lambda x: x['end_date'], reverse=True)
-            if events:
-                for e in events:
-                    em = frc_api.get_event_matches(e['key'])
-                    if em:
-                        valid_matches = [m for m in em if m.get('time')]
-                        valid_matches.sort(key=lambda x: x['time'])
-                        # If viewing the current year, filter by time
-                        if selected_year == 2026:
-                            current_unix = int(time.time())
-                            future_matches = [m for m in valid_matches if m['time'] > (current_unix - 600)]
-                            event_matches = future_matches if future_matches else valid_matches
-                        else:
-                            event_matches = valid_matches
-                        
-                        if event_matches:
-                            if selected_year == 2026:
-                                live_m = event_matches[0]
-                                live_match = f"{live_m.get('comp_level', '').upper()} {live_m.get('match_number', '')}"
-                            else:
-                                live_match = "Season Ended"
-                        break
-    except Exception as e:
-        print(f"Error fetching scout dashboard matches: {e}")
-
-    is_pit_scout = user.has_role('Pit Scout')
-    template_name = 'dashboard_pit' if is_pit_scout else 'dashboard'
-    template_path = os.path.join(basedir, f'../frontend/pages/{template_name}/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        template_content = f.read()
-        
-    return render_template_string(
-        template_content, 
-        is_admin=is_admin,
-        assignments=assignments,
-        team_status=team_status,
-        user=user,
-        user_performance=user_performance,
-        dashboard_note=dashboard_note,
-        event_matches=event_matches,
-        live_match=live_match,
-        seasons=seasons,
-        selected_year=selected_year,
-        version=APP_VERSION
-    )
-
-@pages_bp.route('/profile/edit')
-def profile_edit_page():
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    user = User.query.get(session['user_id'])
-    template_path = os.path.join(basedir, '../frontend/pages/profile_edit/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(f.read(), user=user, version=APP_VERSION)
+# ─── Public ───────────────────────────────────────────────────────────────
 
 @pages_bp.route('/')
-def home():
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    
-    user = User.query.get(session['user_id'])
-    template_path = os.path.join(basedir, '../frontend/pages/events/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(f.read(), user=user, version=APP_VERSION)
+def index():
+    user = current_user()
+    if user is None:
+        return redirect(url_for('pages.login_view'))
+    return redirect(url_for('pages.dashboard_view' if user.is_active_member else 'pages.onboarding_view'))
+
+
+@pages_bp.route('/login')
+@pages_bp.route('/register')
+@pages_bp.route('/reset-password')
+def login_view():
+    user = current_user()
+    if user is not None and request.path != '/reset-password':
+        return redirect(_safe_next(request.args.get('next')) or url_for('pages.index'))
+    mode = {'/register': 'register', '/reset-password': 'reset'}.get(request.path, 'login')
+    return render_template('login.html', mode=mode, next=_safe_next(request.args.get('next')) or '')
+
+
+# ─── Member pages ─────────────────────────────────────────────────────────
+
+@pages_bp.route('/onboarding')
+@login_required
+def onboarding_view():
+    user = current_user()
+    if user.is_active_member:
+        return redirect(url_for('pages.dashboard_view'))
+    return render_template('onboarding.html')
+
 
 @pages_bp.route('/dashboard')
-def dashboard():
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-        
-    user = User.query.get(session['user_id'])
-    template_path = os.path.join(basedir, '../frontend/pages/events/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(f.read(), user=user, version=APP_VERSION)
+@pages_bp.route('/scout-dashboard')
+@member_required
+def dashboard_view():
+    user = current_user()
+    year, seasons = _year()
+    event = services.active_event(user, year)
+    event_ids = [e.id for e in services.events_for_year(year)]
+
+    matches_by_me, pits_by_me = services.scouter_counts(user, event_ids)
+    my_matches = matches_by_me.get(user.id, 0)
+    my_pits = pits_by_me.get(user.id, 0)
+
+    pending = ScoutAssignment.query.filter_by(user_id=user.id, status='Pending').order_by(ScoutAssignment.id).all()
+
+    schedule, our_next, coverage = [], None, None
+    if event and event.tba_key:
+        matches = frc_api.sorted_matches(frc_api.get_event_matches(event.tba_key))
+        order = {m['key']: i for i, m in enumerate(matches)}
+        pending.sort(key=lambda a: (a.assignment_type != 'Match', order.get(a.match_key, 10 ** 6), a.id))
+        mine = frc_api.team_matches(matches, user.team.key)
+        upcoming = [m for m in mine if not m.get('actual_time')]
+        if upcoming:
+            m = upcoming[0]
+            our_next = {
+                'label': frc_api.match_label(m), 'time': m.get('time') or m.get('predicted_time'),
+                'alliance': 'red' if user.team.key in m['alliances']['red']['team_keys'] else 'blue',
+                'red': [k[3:] for k in m['alliances']['red']['team_keys']],
+                'blue': [k[3:] for k in m['alliances']['blue']['team_keys']],
+                'key': m['key'].split('_', 1)[1],
+            }
+        schedule = [{
+            'key': m['key'], 'label': frc_api.match_label(m), 'time': m.get('time'),
+            'played': bool(m.get('actual_time')),
+            'red': [k[3:] for k in m['alliances']['red']['team_keys']],
+            'blue': [k[3:] for k in m['alliances']['blue']['team_keys']],
+            'red_score': m['alliances']['red'].get('score'), 'blue_score': m['alliances']['blue'].get('score'),
+            'ours': user.team.key in m['alliances']['red']['team_keys'] + m['alliances']['blue']['team_keys'],
+        } for m in matches if m.get('comp_level') == 'qm']
+        played = [m for m in matches if m.get('actual_time') and m.get('comp_level') == 'qm']
+        if played:
+            scouted = {(r.match_key, r.team_id) for r in services.match_query(user).filter_by(event_id=event.id).all()}
+            played_keys = {p['key'] for p in played}
+            done = sum(1 for (k, _) in scouted if k in played_keys)
+            coverage = min(100, round(100 * done / (6 * len(played))))
+
+    team_members = User.query.filter_by(team_id=user.team_id, status='active').all()
+    active_cut = utcnow().timestamp() - 600
+    active_now = sum(1 for m in team_members if m.last_active and m.last_active.timestamp() >= active_cut)
+
+    return render_template('dashboard.html', seasons=seasons, selected_year=year, event=event,
+                           assignments=pending, our_next=our_next, schedule=schedule, coverage=coverage,
+                           my_matches=my_matches, my_pits=my_pits, active_now=active_now,
+                           member_count=len(team_members))
 
 
-@pages_bp.route('/match-scout/<int:assignment_id>')
-def match_scout(assignment_id):
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    
-    user = User.query.get(session['user_id'])
-    assignment = ScoutAssignment.query.get_or_404(assignment_id)
-    
-    if assignment.user_id != user.id and not user.is_admin:
-        return "Not authorized to scout this match", 403
-        
-    template_path = os.path.join(basedir, '../frontend/pages/match_scout/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(f.read(), user=user, assignment=assignment, version=APP_VERSION)
+@pages_bp.route('/events')
+@member_required
+def events_view():
+    year, seasons = _year()
+    return render_template('events.html', seasons=seasons, selected_year=year)
 
-@pages_bp.route('/pit-scout/<int:assignment_id>')
-def pit_scout(assignment_id):
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    user = User.query.get(session['user_id'])
-    
-    assignment = ScoutAssignment.query.get_or_404(assignment_id)
-    if assignment.user_id != user.id:
-        return "Unauthorized", 403
-        
-    template_path = os.path.join(basedir, '../frontend/pages/pit_scout/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(f.read(), user=user, assignment=assignment, version=APP_VERSION)
 
-@pages_bp.route('/members')
-def members_directory():
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    user = User.query.get(session['user_id'])
-    if not user or not user.is_admin:
-        return redirect(url_for('pages.scout_dashboard'))
-    
-    team_members = []
-    if user.team_id:
-        team_members = User.query.filter_by(team_id=user.team_id).all()
-    
-    members_data = []
-    for m in team_members:
-        m_dict = m.to_dict()
-        m_dict['matches_scouted'] = MatchScoutData.query.filter_by(scouter_id=m.id).count()
-        members_data.append(m_dict)
-        
-    template_path = os.path.join(basedir, '../frontend/pages/members/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(
-            f.read(), 
-            user=user, 
-            team_members=members_data,
-            members_json=json.dumps(members_data),
-            version=APP_VERSION
-        )
+@pages_bp.route('/teams-dir')
+@pages_bp.route('/teams')
+@member_required
+def teams_view():
+    user = current_user()
+    year, seasons = _year()
+    events = services.events_for_year(year)
+    active = services.active_event(user, year)
+    if active and active not in events:
+        events.insert(0, active)
+    return render_template('teams.html', seasons=seasons, selected_year=year, events=events,
+                           default_event_id=active.id if active else (events[0].id if events else None),
+                           select_team=request.args.get('team', type=int))
+
+
+@pages_bp.route('/rankings')
+@member_required
+def rankings_view():
+    user = current_user()
+    year, seasons = _year()
+    events = services.events_for_year(year)
+    event_ids = [e.id for e in events]
+    selected_event = request.args.get('event', 'all')
+    if selected_event != 'all' and selected_event.isdigit() and int(selected_event) in event_ids:
+        event_ids = [int(selected_event)]
+    stats = services.stats_for(user, event_ids)
+    rows = []
+    for s in stats.values():
+        s = dict(s)
+        s.pop('matches', None)
+        rows.append(s)
+    return render_template('rankings.html', seasons=seasons, selected_year=year, events=events,
+                           selected_event=selected_event, rows=rows)
+
+
+@pages_bp.route('/analytics')
+@pages_bp.route('/head-scout-stats')
+@pages_bp.route('/head-scout-analytics')
+@member_required
+def analytics_view():
+    user = current_user()
+    year, seasons = _year()
+    events = services.events_for_year(year)
+    event_ids = [e.id for e in events]
+    selected_event = request.args.get('event', 'all')
+    if selected_event != 'all' and selected_event.isdigit() and int(selected_event) in event_ids:
+        event_ids = [int(selected_event)]
+    stats = services.stats_for(user, event_ids)
+    return render_template('analytics.html', seasons=seasons, selected_year=year, events=events,
+                           selected_event=selected_event, stats=list(stats.values()))
 
 
 @pages_bp.route('/picklist')
-def pick_list_hub():
-    user, err_resp, err_code = check_admin()
-    if err_resp: return err_resp, err_code
+@admin_required
+def picklist_view():
+    user = current_user()
+    year, seasons = _year()
+    event = services.active_event(user, year)
+    event_ids = [e.id for e in services.events_for_year(year)]
+    stats = services.stats_for(user, event_ids)
+    attending = None
+    if event:
+        services.sync_event_teams(event)
+        attending = {t.team_number for t in event.teams}
+    rows = []
+    for s in stats.values():
+        if attending and s['team_number'] not in attending:
+            continue
+        s = dict(s)
+        s.pop('matches', None)
+        rows.append(s)
+    # Teams at the event without data yet
+    if event:
+        have = {r['team_number'] for r in rows}
+        for t in event.teams:
+            if t.team_number not in have and t.team_number != user.team.team_number:
+                rows.append({'team_number': t.team_number, 'nickname': t.nickname, 'match_count': 0,
+                             'power_score': 0, 'auto_balls_avg': 0, 'teleop_balls_avg': 0, 'accuracy_avg': 0,
+                             'climb_rate': 0, 'total_avg': 0, 'total_stdev': 0, 'pit': None})
+    rows = [r for r in rows if r['team_number'] != user.team.team_number]
+    rows.sort(key=lambda r: r['power_score'], reverse=True)
+    return render_template('picklist.html', seasons=seasons, selected_year=year, event=event, rows=rows)
 
-    events = Event.query.all()
-    match_data = MatchScoutData.query.all()
-    pit_data = PitScoutData.query.all()
-
-    import typing
-    team_averages: typing.Dict[str, typing.Any] = {}
-    accuracy_lists: typing.Dict[str, list] = {}
-
-    def to_num(val, default):
-        try:
-            return float(val) if val is not None else default
-        except (ValueError, TypeError):
-            return default
-
-    for m in match_data:
-        t_id = f"frc{m.team.team_number}" if (m.team and m.team.team_number) else f"frc{m.team_id}"
-        if t_id not in team_averages:
-            team_averages[t_id] = {
-                'team_id': m.team_id, 'team_number': (m.team.team_number if m.team else m.team_id), 
-                'match_count': 0, 'auto_balls_scored': 0.0,
-                'teleop_balls_shot': 0.0, 'teleop_intake_speed': 0.0,
-                'teleop_shooter_accuracy': 0.0, 'climb_count': 0, 'l3_climb_count': 0,
-                'matches': [], 'pit': None
-            }
-            accuracy_lists[t_id] = []
-
-        stats = team_averages[t_id]
-        stats['match_count'] += 1
-        
-        acc = to_num(m.teleop_shooter_accuracy, 0.0)
-        accuracy_lists[t_id].append(acc)
-        
-        stats['auto_balls_scored'] += to_num(m.auto_balls_scored, 0.0)
-        stats['teleop_balls_shot'] += to_num(m.teleop_balls_shot, 0.0)
-        stats['teleop_intake_speed'] += to_num(m.teleop_intake_speed, 3.0)
-        stats['teleop_shooter_accuracy'] += acc
-        
-        c_status = str(m.endgame_climb).strip() if m.endgame_climb else 'None'
-        if c_status != 'None':
-            stats['climb_count'] += 1
-            if c_status == 'L3':
-                stats['l3_climb_count'] += 1
-
-    is_tba_fallback = False
-    if not match_data:
-        tba = TBAHandler()
-        team_key = user.team.tba_key if (user.team and user.team.tba_key) else (f"frc{user.team.team_number}" if user.team else 'frc6622')
-        if not team_key: 
-            team_key = 'frc6622'
-            
-        event_key = tba.get_team_latest_event(team_key)
-        if event_key:
-            event_teams = frc_api.get_teams_for_event(event_key)
-            event_rankings = frc_api.get_event_rankings(event_key)
-            
-            rankings_dict = {}
-            if event_rankings and 'rankings' in event_rankings:
-                for rank_data in event_rankings['rankings']:
-                    rankings_dict[rank_data['team_key']] = rank_data['rank']
-                    
-            if event_teams:
-                is_tba_fallback = True
-                for t in event_teams:
-                    tk = t['key']
-                    t_num = t['team_number']
-                    team_averages[tk] = {
-                        'team_id': t_num, 'team_number': t_num, 'match_count': 0, 'auto_balls_scored': 0.0,
-                        'teleop_balls_shot': 0.0, 'teleop_intake_speed': 0.0,
-                        'teleop_shooter_accuracy': 0.0, 'climb_count': 0, 'l3_climb_count': 0,
-                        'matches': [], 'pit': None,
-                        'tba_rank': rankings_dict.get(tk, 999)
-                    }
-
-    for p in pit_data:
-        t_id = f"frc{p.team.team_number}" if (p.team and p.team.team_number) else f"frc{p.team_id}"
-        if t_id in team_averages:
-            team_averages[t_id]['pit'] = {
-                'drivetrain': p.drivetrain_type,
-                'motors': f"{p.motor_type} ({p.motor_count})"
-            }
-
-    sorted_teams = []
-    for t_id, stats in team_averages.items():
-        count = int(stats['match_count'])
-        if count > 0:
-            stats['auto_balls_avg'] = round(float(stats['auto_balls_scored']) / count, 2)
-            stats['teleop_balls_avg'] = round(float(stats['teleop_balls_shot']) / count, 2)
-            stats['accuracy_avg'] = round(float(stats['teleop_shooter_accuracy']) / count, 2)
-            stats['climb_rate'] = round((float(stats['climb_count']) / count) * 100, 1)
-            
-            power_score = (stats['auto_balls_avg'] * 2) + (stats['teleop_balls_avg'] * (stats['accuracy_avg'] / 100)) + (stats['climb_rate'] / 20)
-            stats['power_score'] = round(power_score, 2)
-        else:
-            stats['power_score'] = 0.0
-        
-        sorted_teams.append(stats)
-
-    if is_tba_fallback:
-        sorted_teams.sort(key=lambda x: x.get('tba_rank', 999))
-    else:
-        sorted_teams.sort(key=lambda x: x.get('power_score', 0), reverse=True)
-
-    template_path = os.path.join(basedir, '../frontend/pages/picklist/code.html')
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(
-            f.read(),
-            user=user,
-            sorted_teams_json=json.dumps(sorted_teams),
-            version=APP_VERSION
-        )
 
 @pages_bp.route('/drive-team-briefing')
-def drive_team_briefing():
-    if 'user_id' not in session:
-        return redirect(url_for('pages.login_page'))
-    user = User.query.get(session['user_id'])
-    
-    pit_data = PitScoutData.query.all()
-    match_data = MatchScoutData.query.all()
-    event_ids_with_data = set(p.event_id for p in pit_data) | set(m.event_id for m in match_data)
-    events = Event.query.filter(Event.id.in_(event_ids_with_data)).all() if event_ids_with_data else []
-    
-    template_path = os.path.join(basedir, '../frontend/pages/briefing/code.html')
-    if not os.path.exists(template_path):
-        return "Frontend file not created yet", 404
-        
-    with open(template_path, 'r', encoding='utf-8') as f:
-        return render_template_string(
-            f.read(),
-            user=user,
-            events=events,
-            version=APP_VERSION
-        )
+@member_required
+def briefing_view():
+    user = current_user()
+    year, seasons = _year()
+    events = services.events_for_year(year)
+    active = services.active_event(user, year)
+    if active and active not in events:
+        events.insert(0, active)
+    return render_template('briefing.html', seasons=seasons, selected_year=year, events=events,
+                           default_event_id=active.id if active else None,
+                           preselect_match=request.args.get('match', ''))
+
+
+@pages_bp.route('/members')
+@member_required
+def members_view():
+    user = current_user()
+    year, seasons = _year()
+    event_ids = [e.id for e in services.events_for_year(year)]
+    matches, pits = services.scouter_counts(user, event_ids)
+    members = User.query.filter_by(team_id=user.team_id, status='active').order_by(User.name).all()
+    data = []
+    for m in members:
+        d = m.to_public_dict()
+        d['matches_scouted'] = matches.get(m.id, 0)
+        d['pit_scouted'] = pits.get(m.id, 0)
+        data.append(d)
+    data.sort(key=lambda d: (-(d['matches_scouted'] + d['pit_scouted']), d['name'].lower()))
+    return render_template('members.html', seasons=seasons, selected_year=year, members=data)
+
+
+@pages_bp.route('/admin-hub')
+@admin_required
+def admin_hub_view():
+    user = current_user()
+    year, seasons = _year()
+    members = User.query.filter_by(team_id=user.team_id).order_by(User.status.desc(), User.name).all()
+    event_ids = [e.id for e in services.events_for_year(year)]
+    matches, pits = services.scouter_counts(user, event_ids)
+    member_dicts = []
+    for m in members:
+        d = m.to_dict(include_private=True)
+        d['matches_scouted'] = matches.get(m.id, 0)
+        d['pit_scouted'] = pits.get(m.id, 0)
+        member_dicts.append(d)
+    event = services.active_event(user, year)
+    return render_template('admin.html', seasons=seasons, selected_year=year, members=member_dicts,
+                           event=event, team=user.team)
+
+
+@pages_bp.route('/profile')
+@login_required
+def profile_view():
+    user = current_user()
+    matches, pits = services.scouter_counts(user) if user.team_id else ({}, {})
+    return render_template('profile.html', matches_scouted=matches.get(user.id, 0),
+                           pit_scouted=pits.get(user.id, 0))
+
+
+@pages_bp.route('/profile/edit')
+@pages_bp.route('/profile-edit')
+@login_required
+def profile_edit_view():
+    return redirect(url_for('pages.profile_view'))
+
+
+# ─── Scouting forms ───────────────────────────────────────────────────────
+
+def _own_assignment(assignment_id, kind):
+    user = current_user()
+    a = db.session.get(ScoutAssignment, assignment_id)
+    if a is None or a.assignment_type != kind:
+        abort(404, description='This assignment does not exist or was already completed.')
+    owner = db.session.get(User, a.user_id)
+    if a.user_id != user.id and not (user.is_admin and owner and owner.team_id == user.team_id):
+        abort(403, description='This assignment belongs to another scout.')
+    return a
+
+
+@pages_bp.route('/match-scout/<int:assignment_id>')
+@member_required
+def match_scout(assignment_id):
+    a = _own_assignment(assignment_id, 'Match')
+    team = Team.query.filter_by(tba_key=a.team_key).first()
+    return render_template('match_scout.html', match_key=a.match_key, team_key=a.team_key,
+                           alliance=(a.alliance_color or '').lower(), assignment_id=a.id,
+                           team_name=team.display_name if team else '', match_label=a.match_label)
+
+
+@pages_bp.route('/match-scout/new')
+@member_required
+def match_scout_manual():
+    """Scout a match without an assignment (pick event / match / team on the page)."""
+    user = current_user()
+    event = services.active_event(user)
+    return render_template('match_scout.html', match_key='', team_key='', alliance='', assignment_id='',
+                           team_name='', match_label='', manual=True,
+                           event_key=event.tba_key if event else '')
+
+
+@pages_bp.route('/pit-scout/<int:assignment_id>')
+@member_required
+def pit_scout(assignment_id):
+    a = _own_assignment(assignment_id, 'Pit')
+    team = Team.query.filter_by(tba_key=a.team_key).first()
+    existing = None
+    if team:
+        event = services.ensure_event(a.event_key) if a.event_key else services.active_event(current_user())
+        if event:
+            existing = services.pit_query(current_user()).filter_by(team_id=team.id, event_id=event.id).first()
+    return render_template('pit_scout.html', assignment_id=a.id, team_key=a.team_key, team=team,
+                           existing=existing.to_dict() if existing else None)
+
+
+@pages_bp.route('/pit-scout/new')
+@member_required
+def pit_scout_manual():
+    team_number = request.args.get('team', type=int)
+    team = Team.query.filter_by(team_number=team_number).first() if team_number else None
+    return render_template('pit_scout.html', assignment_id='', team_key=f'frc{team_number}' if team_number else '',
+                           team=team, existing=None, manual=True)

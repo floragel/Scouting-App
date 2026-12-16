@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}Scouting{% endblock %} · StanRobotix Scouting</title>
+  <script>
+    (function(){ try { var t = localStorage.getItem('scout.theme'); if (t) document.documentElement.dataset.theme = t; } catch(e){} })();
+  </script>
+  <meta name="theme-color" content="#141B26">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/static/pwa/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/pwa/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Scouting">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400..600,0..1,0&display=block" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script>
+    tailwind.config = {
+      corePlugins: { preflight: true },
+      theme: {
+        extend: {
+          colors: {
+            bg: 'rgb(var(--c-bg) / <alpha-value>)',
+            panel: 'rgb(var(--c-panel) / <alpha-value>)',
+            raised: 'rgb(var(--c-raised) / <alpha-value>)',
+            line: 'rgb(var(--c-line) / <alpha-value>)',
+            ink: 'rgb(var(--c-ink) / <alpha-value>)',
+            muted: 'rgb(var(--c-muted) / <alpha-value>)',
+            accent: 'rgb(var(--c-accent) / <alpha-value>)',
+            'accent-ink': 'rgb(var(--c-accent-ink) / <alpha-value>)',
+            'on-accent': 'rgb(var(--c-on-accent) / <alpha-value>)',
+            red: 'rgb(var(--c-red) / <alpha-value>)',
+            blue: 'rgb(var(--c-blue) / <alpha-value>)',
+            good: 'rgb(var(--c-good) / <alpha-value>)',
+            warn: 'rgb(var(--c-warn) / <alpha-value>)',
+          },
+          fontFamily: { sans: ['Barlow', 'system-ui', 'sans-serif'], display: ['"Barlow Condensed"', 'Barlow', 'sans-serif'] },
+        },
+      },
+    };
+  </script>
+  <link rel="stylesheet" href="/shared_assets/app.css?v={{ app_version }}">
+  <script src="/shared_assets/app.js?v={{ app_version }}"></script>
+  <script src="/shared_assets/translator.js?v={{ app_version }}"></script>
+  {% block head %}{% endblock %}
+</head>
+{% set u = current_user %}
+{% set path = request.path %}
+{% macro navlink(href, icon, label, match=None) -%}
+  {%- set active = path == href or (match and path.startswith(match)) -%}
+  <a href="{{ href }}" class="nav-link" {% if active %}aria-current="page"{% endif %} title="{{ label }}">
+    <span class="material-symbols-outlined">{{ icon }}</span><span class="nav-label">{{ label }}</span>
+  </a>
+{%- endmacro %}
+<body class="{% block body_class %}{% endblock %}">
+<a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] btn btn-primary">Skip to content</a>
+{% if u %}
+<div class="app-shell">
+  <!-- Sidebar: icon rail on tablets, full sidebar on desktop -->
+  <nav class="app-sidebar scrollbar-thin" aria-label="Main">
+    <a href="/dashboard" class="flex items-center gap-3 px-1 mb-4" title="Dashboard">
+      <span class="bumper text-lg shrink-0" style="min-width:2.6em">{{ u.team.team_number if u.team else '—' }}</span>
+      <span class="sidebar-wide leading-tight">
+        <span class="block font-display font-bold text-lg">Scouting</span>
+        <span class="block text-xs text-muted truncate max-w-[140px]">{{ u.team.display_name if u.team else 'No team yet' }}</span>
+      </span>
+    </a>
+    {% if u.is_active_member %}
+    <div class="nav-group-title">Competition</div>
+    {{ navlink('/dashboard', 'space_dashboard', 'Dashboard', '/scout-dashboard') }}
+    {{ navlink('/events', 'calendar_month', 'Schedule') }}
+    {{ navlink('/teams-dir', 'groups', 'Teams', '/teams') }}
+    {{ navlink('/rankings', 'leaderboard', 'Rankings') }}
+    <div class="nav-group-title">Strategy</div>
+    {{ navlink('/drive-team-briefing', 'sports_esports', 'Match briefing') }}
+    {{ navlink('/analytics', 'monitoring', 'Analytics', '/head-scout') }}
+    {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{% endif %}
+    <div class="nav-group-title">Team</div>
+    {{ navlink('/members', 'badge', 'Members') }}
+    {% if u.is_admin %}{{ navlink('/admin-hub', 'admin_panel_settings', 'Admin hub') }}{% endif %}
+    {% else %}
+    {{ navlink('/onboarding', 'how_to_reg', 'Join a team') }}
+    {% endif %}
+    <div class="mt-auto pt-4 flex flex-col gap-1">
+      <button type="button" class="nav-link" onclick="toggleTheme()" title="Switch theme">
+        <span class="material-symbols-outlined" data-theme-icon>light_mode</span><span class="nav-label">Theme</span>
+      </button>
+      <a href="/profile" class="nav-link" {% if path.startswith('/profile') %}aria-current="page"{% endif %} title="Profile">
+        {% if u.profile_picture %}<img src="{{ u.profile_picture }}" alt="" class="size-7 rounded-full object-cover shrink-0">{% else %}<span class="size-7 rounded-full bg-raised border border-line grid place-items-center text-xs font-bold shrink-0">{{ u.initials }}</span>{% endif %}
+        <span class="nav-label truncate">{{ u.first_name }}</span>
+      </a>
+    </div>
+  </nav>
+
+  <div class="app-body">
+    <header class="app-topbar">
+      <div class="h-[var(--shell-top)] max-w-[1440px] mx-auto px-4 md:px-6 xl:px-9 flex items-center gap-3">
+        <div class="min-w-0 flex-1 flex items-center gap-3">
+          <span class="md:hidden bumper text-base shrink-0" style="min-width:2.6em">{{ u.team.team_number if u.team else '—' }}</span>
+          <h1 class="font-display font-bold text-xl truncate">{% block topbar_title %}{{ self.title() }}{% endblock %}</h1>
+        </div>
+        <span class="offline-pill chip chip-red" title="No connection — submissions are saved on this device"><span class="material-symbols-outlined text-[16px]">cloud_off</span><span class="hidden sm:inline">Offline</span></span>
+        <span data-queue-indicator class="hidden chip chip-accent" title="Submissions waiting to sync"><span class="material-symbols-outlined text-[16px]">sync</span><span data-queue-count>0</span></span>
+        {% if seasons and selected_year %}
+        <label class="sr-only" for="season-select">Season</label>
+        <select id="season-select" class="field !min-h-[36px] !py-1 !text-sm !w-auto font-semibold" onchange="setSeason(this.value)">
+          {% for y in seasons %}<option value="{{ y }}" {% if y == selected_year %}selected{% endif %}>{{ y }}</option>{% endfor %}
+        </select>
+        {% endif %}
+        {% block topbar_actions %}{% endblock %}
+      </div>
+    </header>
+    <main id="main" class="app-main">
+      {% if u.status == 'pending' and u.team_id and not path.startswith('/onboarding') %}
+      <div class="panel panel-pad mb-4 flex items-center gap-3 border-accent/40"><span class="material-symbols-outlined text-accent-ink">hourglass_top</span><p>Your request to join team {{ u.team.team_number }} is waiting for an admin's approval.</p></div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <!-- Phone: bottom tab bar -->
+  <nav class="app-tabbar" aria-label="Main">
+    {% if u.is_active_member %}
+    {% set tabs = [('/dashboard','space_dashboard','Home','/scout-dashboard'), ('/events','calendar_month','Schedule',None), ('/teams-dir','groups','Teams','/teams'), ('/rankings','leaderboard','Rankings',None)] %}
+    {% for href, icon, label, match in tabs %}
+    <a href="{{ href }}" class="tab-item" {% if path == href or (match and path.startswith(match)) %}aria-current="page"{% endif %}><span class="material-symbols-outlined">{{ icon }}</span>{{ label }}</a>
+    {% endfor %}
+    {% else %}
+    <a href="/onboarding" class="tab-item" {% if path == '/onboarding' %}aria-current="page"{% endif %}><span class="material-symbols-outlined">how_to_reg</span>Join</a>
+    <a href="/profile" class="tab-item"><span class="material-symbols-outlined">person</span>Profile</a>
+    {% endif %}
+    <button type="button" class="tab-item" onclick="document.getElementById('more-sheet').classList.remove('hidden')" aria-haspopup="dialog"><span class="material-symbols-outlined">menu</span>More</button>
+  </nav>
+
+  <div id="more-sheet" class="hidden" data-sheet role="dialog" aria-modal="true" aria-label="More">
+    <div class="sheet-backdrop" data-close="more-sheet"></div>
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="flex items-center gap-3 px-2 pb-3 mb-2 border-b border-line">
+        {% if u.profile_picture %}<img src="{{ u.profile_picture }}" alt="" class="size-10 rounded-full object-cover">{% else %}<span class="size-10 rounded-full bg-raised border border-line grid place-items-center font-bold">{{ u.initials }}</span>{% endif %}
+        <div class="min-w-0"><p class="font-bold truncate">{{ u.name }}</p><p class="text-sm text-muted truncate">{{ u.role }}</p></div>
+      </div>
+      <div class="grid grid-cols-1">
+        {% if u.is_active_member %}
+        {{ navlink('/drive-team-briefing', 'sports_esports', 'Match briefing') }}
+        {{ navlink('/analytics', 'monitoring', 'Analytics', '/head-scout') }}
+        {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{% endif %}
+        {{ navlink('/members', 'badge', 'Members') }}
+        {% if u.is_admin %}{{ navlink('/admin-hub', 'admin_panel_settings', 'Admin hub') }}{% endif %}
+        {% endif %}
+        {{ navlink('/profile', 'person', 'Profile') }}
+        <button type="button" class="nav-link" onclick="toggleTheme()"><span class="material-symbols-outlined" data-theme-icon>light_mode</span><span>Light / dark theme</span></button>
+        <label class="nav-link"><span class="material-symbols-outlined">translate</span>
+          <select class="bg-transparent border-0 p-0 font-semibold focus:ring-0 flex-1" onchange="changeLanguage(this.value)" aria-label="Language" id="lang-select"></select>
+        </label>
+        <button type="button" class="nav-link text-red" onclick="logout()"><span class="material-symbols-outlined">logout</span><span>Sign out</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+{% else %}
+  {% block public %}{% endblock %}
+{% endif %}
+<script>
+  (function () {
+    setTheme(document.documentElement.dataset.theme || 'dark');
+    var sel = document.getElementById('lang-select');
+    if (sel && window.SCOUT_LANGS) {
+      Object.keys(SCOUT_LANGS).forEach(function (k) {
+        var o = document.createElement('option'); o.value = k; o.textContent = SCOUT_LANGS[k];
+        if (k === window.currentLanguage) o.selected = true; sel.appendChild(o);
+      });
+    }
+  })();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

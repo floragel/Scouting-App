@@ -1,478 +1,430 @@
-import os
-import uuid
-import base64
-from flask import Blueprint, request, jsonify, session, abort
-import cloudinary
-import cloudinary.uploader
-import datetime
-from models import db, Team, Event, PitScoutData, MatchScoutData, ScoutAssignment, User
-from frc_api import TBAHandler
+"""Match & pit scouting submissions, imports (JSON / QR) and exports (CSV)."""
+import csv
+import io
+import json
+import re
+
+from flask import Blueprint, Response, jsonify, request
+
+import services
+from models import Event, MatchScoutData, PitScoutData, ScoutAssignment, User, db
+from security import admin_required, current_user, member_required
+from uploads import UploadError, upload_data_url, upload_image
 
 scouting_bp = Blueprint('scouting', __name__)
 
-ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif'}
+MATCH_KEY_RE = re.compile(r'^(\d{4}[a-z0-9]+)_(qm|ef|qf|sf|f)(\d+)(?:m(\d+))?$')
+CLIMB_VALUES = {'None', 'L1', 'L2', 'L3'}
+MAX_NOTES = 2000
 
-def allowed_file(filename):
-    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
-@scouting_bp.route('/submit/pit', methods=['POST'])
-def submit_pit_data():
+# ─── Parsing helpers ──────────────────────────────────────────────────────
+
+def _int(val, default=0, lo=0, hi=999):
+    if isinstance(val, (list, dict)) or val is None or val == '':
+        return default
     try:
-        team_id = request.form.get('team_id')
-        event_id = request.form.get('event_id')
-        drivetrain_type = request.form.get('drivetrain_type')
-        weight = request.form.get('weight')
-        notes = request.form.get('notes')
+        return max(lo, min(hi, int(float(val))))
+    except (TypeError, ValueError):
+        return default
 
-        if not team_id or not event_id:
-            abort(400, description="team_id and event_id are required fields")
 
-        photo_path = None
-        if 'photo' in request.files:
-            file = request.files['photo']
-            if file and file.filename != '' and allowed_file(file.filename):
-                try:
-                    upload_result = cloudinary.uploader.upload(
-                        file,
-                        folder="pits",
-                        public_id=f"t{team_id}_e{event_id}_{int(datetime.datetime.now().timestamp())}",
-                        overwrite=True
-                    )
-                    photo_path = upload_result['secure_url']
-                except Exception as e:
-                    print(f"Cloudinary upload error: {e}")
-                    abort(500, description=f"Cloudinary upload failed: {str(e)}")
-
-        pit_data = PitScoutData(
-            team_id=int(team_id),
-            event_id=int(event_id),
-            drivetrain_type=drivetrain_type,
-            weight=float(weight) if weight else None,
-            notes=notes,
-            photo_path=photo_path,
-            scouter_id=session.get('user_id')
-        )
-
-        db.session.add(pit_data)
-        db.session.commit()
-
-        return jsonify({'message': 'Pit scout data submitted successfully', 'data': pit_data.to_dict()}), 201
-
-    except Exception as e:
-        db.session.rollback()
-        if "UNIQUE constraint failed" in str(e):
-            abort(400, description="Pit scout data for this team at this event already exists.")
-        abort(500, description=str(e))
-
-@scouting_bp.route('/submit/match', methods=['POST'])
-def submit_match_data():
+def _float(val, default=None, lo=0.0, hi=10000.0):
     try:
-        data = request.get_json()
-        if not data:
-            abort(400, description="No JSON data provided")
+        return max(lo, min(hi, float(val))) if val not in (None, '') else default
+    except (TypeError, ValueError):
+        return default
 
-        required_fields = ['team_id', 'event_id', 'match_number']
-        for field in required_fields:
-            if field not in data:
-                abort(400, description=f"Missing required field: {field}")
 
-        match_data = MatchScoutData(
-            team_id=data['team_id'],
-            event_id=data['event_id'],
-            match_number=data['match_number'],
-            auto_balls_scored=data.get('auto_points', 0),
-            teleop_balls_shot=data.get('teleop_points', 0),
-            endgame_climb=data.get('climb_status', 'None'),
-            notes=data.get('notes'),
-            scouter_id=session.get('user_id')
-        )
+def _bool(val):
+    return val is True or val == 1 or str(val).lower() in ('true', '1', 'on', 'yes')
 
-        db.session.add(match_data)
-        db.session.commit()
 
-        return jsonify({'message': 'Match scout data submitted successfully', 'data': match_data.to_dict()}), 201
+def _climb(val):
+    v = str(val or 'None').strip()
+    if v in ('N', 'none', 'No', ''):
+        return 'None'
+    return v if v in CLIMB_VALUES else 'None'
 
-    except Exception as e:
-        db.session.rollback()
-        if "UNIQUE constraint failed" in str(e):
-             abort(400, description="Match scout data for this team, event, and match number already exists.")
-        abort(500, description=str(e))
 
-@scouting_bp.route('/api/match-scout/upload-strategy', methods=['POST'])
-def upload_strategy():
-    if 'user_id' not in session:
-        return jsonify({'error': 'Unauthorized'}), 401
+def _text(val, limit=MAX_NOTES):
+    return str(val or '').strip()[:limit]
 
-    data = request.json
-    match_id = data.get('match_id')
-    image_data_b64 = data.get('image_data')
 
-    if not match_id or not image_data_b64:
-        return jsonify({'error': 'Missing match_id or image_data'}), 400
+def _choice(val, allowed, default):
+    v = str(val or '').strip()
+    return v if v in allowed else default
 
-    match_data = MatchScoutData.query.get(match_id)
-    if not match_data:
-        return jsonify({'error': 'Match not found'}), 404
 
+def parse_match_key(match_key):
+    """'2026qcmo_qm12' -> ('2026qcmo', 'qm', 12); '2026qcmo_sf2m1' -> ('2026qcmo', 'sf', 1)."""
+    m = MATCH_KEY_RE.match(str(match_key or '').strip())
+    if not m:
+        return None, 'qm', 0
+    event_key, level, a, b = m.groups()
+    number = int(b) if b else int(a)
+    return event_key, level, number
+
+
+def _scouter_for(user, claimed_id):
+    """Only credit another scouter if they are in the same team."""
     try:
-        if ',' in image_data_b64:
-            image_data_b64 = image_data_b64.split(',')[1]
+        claimed_id = int(claimed_id)
+    except (TypeError, ValueError):
+        return user.id
+    if claimed_id and claimed_id != user.id:
+        other = db.session.get(User, claimed_id)
+        if other and other.team_id == user.team_id:
+            return other.id
+    return user.id
 
-        img_bytes = base64.b64decode(image_data_b64)
 
-        try:
-            upload_result = cloudinary.uploader.upload(
-                img_bytes,
-                folder="strategies",
-                public_id=f"strategy_match_{match_id}_{int(datetime.datetime.now().timestamp())}",
-                overwrite=True
-            )
-            match_data.strategy_image_url = upload_result['secure_url']
-            db.session.commit()
-            return jsonify({'message': 'Strategy saved successfully', 'url': match_data.strategy_image_url}), 200
-        except Exception as e:
-            db.session.rollback()
-            return jsonify({'error': f'Failed to process strategy image: {str(e)}'}), 500
+# ─── Upserts ──────────────────────────────────────────────────────────────
 
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'error': f'Failed to process strategy image: {str(e)}'}), 500
+def upsert_match(user, match_key, team_key, fields, scouter_id=None):
+    event_key, level, number = parse_match_key(match_key)
+    team_number = services.team_number_from_key(team_key)
+    if not event_key or not team_number or not number:
+        raise ValueError('A valid match key (e.g. 2026qcmo_qm12) and team are required')
+    event = services.ensure_event(event_key)
+    team = services.get_or_create_team(team_number)
+    row = services.match_query(user).filter_by(event_id=event.id, team_id=team.id, match_key=match_key).first()
+    if row is None:
+        row = MatchScoutData(org_team_id=user.team_id, event_id=event.id, team_id=team.id,
+                             match_key=match_key, comp_level=level, match_number=number)
+        db.session.add(row)
+
+    sp = fields.get('starting_position')
+    if isinstance(sp, dict) and 'x' in sp and 'y' in sp:
+        row.starting_position = json.dumps({'x': _float(sp.get('x'), 0, 0, 1), 'y': _float(sp.get('y'), 0, 0, 1)})
+    traj = fields.get('auto_trajectory')
+    if isinstance(traj, list):
+        row.auto_trajectory = json.dumps(traj)[:200000]
+
+    row.auto_start_balls = _int(fields.get('auto_start_balls'), 0)
+    row.auto_balls_shot = _int(fields.get('auto_balls_shot'), 0)
+    row.auto_balls_scored = _int(fields.get('auto_balls_scored'), 0)
+    row.auto_climb = _climb(fields.get('auto_climb'))
+    row.teleop_intake_speed = _int(fields.get('teleop_intake_speed'), 3, 0, 5)
+    row.teleop_shooter_accuracy = _int(fields.get('teleop_shooter_accuracy'), 3, 0, 5)
+    row.teleop_balls_shot = _int(fields.get('teleop_balls_shot'), 0)
+    row.passes_bump = _bool(fields.get('passes_bump'))
+    row.passes_trench = _bool(fields.get('passes_trench'))
+    row.endgame_climb = _climb(fields.get('endgame_climb'))
+    row.notes = _text(fields.get('notes'))
+    row.scouter_id = scouter_id or user.id
+    return row
+
+
+def upsert_pit(user, team_key, event, fields, scouter_id=None):
+    team_number = services.team_number_from_key(team_key)
+    if not team_number:
+        raise ValueError('Invalid team')
+    team = services.get_or_create_team(team_number, _text(fields.get('team_name'), 100) or None)
+    row = services.pit_query(user).filter_by(team_id=team.id, event_id=event.id).first()
+    if row is None:
+        row = PitScoutData(org_team_id=user.team_id, team_id=team.id, event_id=event.id)
+        db.session.add(row)
+    row.drivetrain_type = _text(fields.get('drivetrain_type'), 50) or 'Swerve'
+    row.motor_type = _text(fields.get('motor_type'), 100) or None
+    row.motor_count = _int(fields.get('motor_count'), 4, 0, 40)
+    row.weight = _float(fields.get('weight'), None, 0, 500)
+    row.dimensions_l = _float(fields.get('dimensions_l'), None, 0, 200)
+    row.dimensions_w = _float(fields.get('dimensions_w'), None, 0, 200)
+    row.max_fuel_capacity = _int(fields.get('max_fuel_capacity'), 0, 0, 500)
+    row.climb_level = _climb(fields.get('climb_level'))
+    row.scoring_preference = _choice(fields.get('scoring_preference'), {'Low', 'High', 'Both', 'None'}, 'Both')
+    row.intake_type = _choice(fields.get('intake_type'), {'Ground', 'Chute', 'Both', 'None'}, 'Both')
+    row.auto_leave = _bool(fields.get('auto_leave'))
+    row.auto_score_fuel = _bool(fields.get('auto_score_fuel'))
+    row.auto_collect_fuel = _bool(fields.get('auto_collect_fuel'))
+    row.auto_climb_l1 = _bool(fields.get('auto_climb_l1'))
+    row.auto_pickup = _bool(fields.get('auto_pickup'))
+    row.notes = _text(fields.get('notes'))
+    row.scouter_id = scouter_id or user.id
+    return row
+
+
+def _complete_assignments(user, match_key, team_key, kind):
+    """Remove the pending assignments of this slot for the user's team (both binôme members)."""
+    ids = services.team_member_ids(user)
+    q = ScoutAssignment.query.filter(ScoutAssignment.user_id.in_(ids), ScoutAssignment.team_key == team_key,
+                                     ScoutAssignment.assignment_type == kind)
+    if kind == 'Match':
+        q = q.filter(ScoutAssignment.match_key == match_key)
+    q.delete(synchronize_session=False)
+
+
+def _get_own_assignment(user, assignment_id):
+    if not assignment_id:
+        return None
+    try:
+        a = db.session.get(ScoutAssignment, int(assignment_id))
+    except (TypeError, ValueError):
+        return None
+    if a is None:
+        return None
+    owner = db.session.get(User, a.user_id)
+    if a.user_id != user.id and not (user.is_admin and owner and owner.team_id == user.team_id):
+        return None
+    return a
+
+
+# ─── Web submissions ──────────────────────────────────────────────────────
 
 @scouting_bp.route('/api/submit-match-scout', methods=['POST'])
+@member_required
 def submit_match_scout_web():
-    if 'user_id' not in session:
-        return jsonify({'error': 'Unauthorized'}), 401
-    
-    data = request.json
+    """Idempotent: re-submitting the same match/team updates the row.
+
+    Works with or without an assignment, so offline-queued submissions can be
+    replayed after the assignment was already completed by the binôme partner.
+    """
+    user = current_user()
+    data = request.get_json(silent=True) or {}
+    assignment = _get_own_assignment(user, data.get('assignment_id'))
+    match_key = (assignment.match_key if assignment else data.get('match_key') or '').strip()
+    team_key = (assignment.team_key if assignment else data.get('team_key') or '').strip()
+    if data.get('assignment_id') and assignment is None and not (match_key and team_key):
+        return jsonify({'error': 'Assignment not found. It may already be completed.'}), 404
     try:
-        assignment_id = data.get('assignment_id')
-        assignment = ScoutAssignment.query.get(assignment_id)
-        if not assignment:
-            return jsonify({'error': 'Assignment not found or already completed'}), 400
-            
-        team = Team.query.filter_by(team_number=int(assignment.team_key.replace('frc',''))).first()
-        
-        # Try to find event from match_key (format: eventkey_matchtype)
-        event = None
-        if '_' in (assignment.match_key or ''):
-            event_tba_key = assignment.match_key.split('_')[0]
-            event = Event.query.filter_by(tba_key=event_tba_key).first()
-        
-        # Fallback: use most recent event
-        if not event:
-            event = Event.query.order_by(Event.date.desc()).first()
-        
-        if not team or not event:
-            return jsonify({'error': 'Team or Event not found in local DB'}), 400
-            
-        match_num_str = assignment.match_key.split('_')[1] if '_' in assignment.match_key else assignment.match_key
-        match_number = int(''.join(filter(str.isdigit, match_num_str)) or '0')
-        
-        import json
-        
-        try:
-            start_pos_raw = data.get('starting_position')
-            starting_pos_str = json.dumps(start_pos_raw) if isinstance(start_pos_raw, dict) else str(start_pos_raw)
-        except:
-            starting_pos_str = "None"
-            
-        try:
-            traj_raw = data.get('auto_trajectory')
-            auto_traj_str = json.dumps(traj_raw) if isinstance(traj_raw, list) else str(traj_raw or "[]")
-        except:
-            auto_traj_str = "[]"
-            
-        # Check if match data already exists for this team at this event/match
-        match_data = MatchScoutData.query.filter_by(
-            team_id=team.id,
-            event_id=event.id,
-            match_number=match_number
-        ).first()
-
-        if not match_data:
-            match_data = MatchScoutData(
-                team_id=team.id,
-                event_id=event.id,
-                match_number=match_number
-            )
-            db.session.add(match_data)
-
-        # Update fields (Upsert logic)
-        match_data.starting_position = starting_pos_str
-        match_data.auto_trajectory = auto_traj_str
-        match_data.auto_start_balls = int(data.get('auto_start_balls', 0))
-        match_data.auto_balls_shot = int(data.get('auto_balls_shot', 0))
-        match_data.auto_balls_scored = int(data.get('auto_balls_scored', 0))
-        match_data.auto_climb = data.get('auto_climb', 'None')
-        match_data.teleop_intake_speed = int(data.get('teleop_intake_speed', 3))
-        match_data.teleop_shooter_accuracy = int(data.get('teleop_shooter_accuracy', 3))
-        match_data.teleop_balls_shot = int(data.get('teleop_balls_shot', 0))
-        match_data.passes_bump = data.get('passes_bump') == True or data.get('passes_bump') == 'true'
-        match_data.passes_trench = data.get('passes_trench') == True or data.get('passes_trench') == 'true'
-        match_data.endgame_climb = data.get('endgame_climb', 'None')
-        match_data.notes = data.get('notes', '')
-
-        # Set scouter_id safely
-        try:
-            match_data.scouter_id = session['user_id']
-        except Exception:
-            pass
-
-        # Clear all assignments for this match and team
-        ScoutAssignment.query.filter_by(
-            match_key=assignment.match_key,
-            team_key=assignment.team_key
-        ).delete()
+        row = upsert_match(user, match_key, team_key, data)
+        _complete_assignments(user, match_key, team_key, 'Match')
         db.session.commit()
-        return jsonify({'success': True, 'message': 'Match data saved', 'match_id': match_data.id})
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
+    except ValueError as e:
         db.session.rollback()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': str(e)}), 400
+    return jsonify({'success': True, 'message': 'Match data saved', 'match_id': row.id})
+
 
 @scouting_bp.route('/api/submit-pit-scout', methods=['POST'])
+@member_required
 def submit_pit_scout_web():
-    if 'user_id' not in session:
-        return jsonify({'error': 'Unauthorized'}), 401
-        
-    data = request.form
-    assignment_id = data.get('assignment_id')
-    team_key = data.get('team_key')
-    team_name = data.get('team_name', '').strip()
-    
-    if not assignment_id or not team_key:
-        return jsonify({'error': 'Missing required fields'}), 400
-        
-    assignment = ScoutAssignment.query.get(assignment_id)
-    if not assignment:
-        return jsonify({'error': 'Assignment not found or already completed'}), 404
-    if assignment.user_id != session['user_id']:
-        return jsonify({'error': 'Not your assignment'}), 403
-        
-    user = User.query.get(session['user_id'])
-    
-    # Find the event - try multiple strategies
-    event_id = None
+    user = current_user()
+    # multipart form (with photo) or JSON (replayed from the offline queue, no photo)
+    form = request.form if request.form else (request.get_json(silent=True) or {})
+    assignment = _get_own_assignment(user, form.get('assignment_id'))
+    team_key = (assignment.team_key if assignment else form.get('team_key') or '').strip()
+    if not team_key:
+        return jsonify({'error': 'Missing team'}), 400
+    event_key = (assignment.event_key if assignment and assignment.event_key else form.get('event_key'))
+    event = services.ensure_event(event_key) if event_key else services.active_event(user)
+    if event is None:
+        return jsonify({'error': 'No active event. An admin must choose the active event in the Admin Hub.'}), 400
+
+    fields = {
+        'team_name': form.get('team_name'),
+        'drivetrain_type': form.get('drivetrain_type'),
+        'motor_type': form.get('motor_type'),
+        'motor_count': form.get('motor_count'),
+        'weight': form.get('weight'),
+        'dimensions_l': form.get('dim_l'),
+        'dimensions_w': form.get('dim_w'),
+        'max_fuel_capacity': form.get('max_fuel'),
+        'climb_level': form.get('climb_level'),
+        'scoring_preference': form.get('scoring_pref'),
+        'intake_type': form.get('intake_type'),
+        'auto_leave': form.get('auto_leave'),
+        'auto_score_fuel': form.get('auto_score_fuel'),
+        'auto_collect_fuel': form.get('auto_collect_fuel'),
+        'auto_climb_l1': form.get('auto_climb_l1'),
+        'auto_pickup': form.get('auto_pickup'),
+        'notes': form.get('notes'),
+    }
     try:
-        if user.team:
-            # Strategy 1: Get events from the team's event_team relationship
-            event = user.team.events.first()
-            if event:
-                event_id = event.id
-    except Exception as e:
-        print(f"Event lookup strategy 1 failed: {e}")
-    
-    if not event_id:
-        try:
-            # Strategy 2: Find any ongoing/recent event from TBA
-            tba = TBAHandler()
-            if user.team and user.team.team_number:
-                status = tba.get_team_status(f"frc{user.team.team_number}")
-                if status and status.get('event_key'):
-                    event_obj = Event.query.filter_by(tba_key=status['event_key']).first()
-                    if event_obj:
-                        event_id = event_obj.id
-        except Exception as e:
-            print(f"Event lookup strategy 2 (TBA) failed: {e}")
-    
-    if not event_id:
-        try:
-            # Strategy 3: Just use the most recent event in the DB
-            latest_event = Event.query.order_by(Event.date.desc()).first()
-            if latest_event:
-                event_id = latest_event.id
-        except Exception as e:
-            print(f"Event lookup strategy 3 (latest) failed: {e}")
-
-    team_number = int(team_key.replace('frc', ''))
-    team = Team.query.filter_by(team_number=team_number).first()
-    if not team:
-        team = Team(tba_key=team_key, team_number=team_number, team_name=team_name or team_key)
-        db.session.add(team)
-        db.session.flush() 
-    elif team_name and (not team.team_name or team.team_name == team.tba_key):
-        team.team_name = team_name
-    
-    if not event_id:
-        return jsonify({'error': 'Could not determine current event. Please ensure at least one event exists.'}), 400
-
-    # Check if pit data already exists for this team at this event
-    pit_data = PitScoutData.query.filter_by(team_id=team.id, event_id=event_id).first()
-
-    try:
-        if not pit_data:
-            pit_data = PitScoutData(team_id=team.id, event_id=event_id)
-            db.session.add(pit_data)
-            
-        def safe_set(obj, attr, val):
-            if hasattr(obj, attr):
-                setattr(obj, attr, val)
-
-        # Set scouter_id safely
-        safe_set(pit_data, 'scouter_id', session['user_id'])
-            
-        photo_path = ''
-        if 'photo' in request.files:
-            file = request.files['photo']
-            if file and file.filename != '':
-                try:
-                    upload_result = cloudinary.uploader.upload(
-                        file,
-                        folder="pit_photos",
-                        public_id=f"t{team_key}_{int(datetime.datetime.now().timestamp())}",
-                        overwrite=True
-                    )
-                    photo_path = upload_result['secure_url']
-                except Exception as e:
-                    print(f"Cloudinary upload error: {e}")
-                
-        safe_set(pit_data, 'drivetrain_type', data.get('drivetrain_type', 'Swerve'))
-        safe_set(pit_data, 'weight', float(data.get('weight', 0) if data.get('weight') else 0))
-        safe_set(pit_data, 'motor_type', data.get('motor_type', 'Kraken X60'))
-        safe_set(pit_data, 'motor_count', int(data.get('motor_count', 4) if data.get('motor_count') else 4))
-        safe_set(pit_data, 'dimensions_l', float(data.get('dim_l', 0) if data.get('dim_l') else 0))
-        safe_set(pit_data, 'dimensions_w', float(data.get('dim_w', 0) if data.get('dim_w') else 0))
-        safe_set(pit_data, 'max_fuel_capacity', int(data.get('max_fuel', 50) if data.get('max_fuel') else 50))
-        safe_set(pit_data, 'climb_level', data.get('climb_level', 'None'))
-        safe_set(pit_data, 'scoring_preference', data.get('scoring_pref', 'Both'))
-        safe_set(pit_data, 'intake_type', data.get('intake_type', 'Both'))
-        safe_set(pit_data, 'auto_leave', (data.get('auto_leave') == 'true'))
-        safe_set(pit_data, 'auto_score_fuel', (data.get('auto_score_fuel') == 'true'))
-        safe_set(pit_data, 'auto_collect_fuel', (data.get('auto_collect_fuel') == 'true'))
-        safe_set(pit_data, 'auto_climb_l1', (data.get('auto_climb_l1') == 'true'))
-        safe_set(pit_data, 'auto_pickup', (data.get('auto_pickup') == 'true'))
-        safe_set(pit_data, 'notes', data.get('notes', '').strip())
-        
-        if photo_path:
-            safe_set(pit_data, 'photo_path', photo_path)
-        
-        # Clear all pit assignments for this team (for both members of a pair)
-        ScoutAssignment.query.filter_by(
-            team_key=assignment.team_key,
-            assignment_type='Pit'
-        ).delete()
+        row = upsert_pit(user, team_key, event, fields)
+        photo = request.files.get('photo')
+        if photo and photo.filename:
+            try:
+                row.photo_path = upload_image(photo, 'pit_photos', f'{event.tba_key}_{team_key}', overwrite=True)
+            except UploadError as e:
+                db.session.rollback()
+                return jsonify({'error': f'Photo: {e}'}), 400
+        _complete_assignments(user, None, team_key, 'Pit')
         db.session.commit()
-        return jsonify({'success': True, 'message': 'Pit data saved'})
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
+    except ValueError as e:
         db.session.rollback()
-        return jsonify({'error': f"Database error: {str(e)}"}), 500
+        return jsonify({'error': str(e)}), 400
+    return jsonify({'success': True, 'message': 'Pit data saved'})
+
+
+@scouting_bp.route('/api/match-scout/upload-strategy', methods=['POST'])
+@member_required
+def upload_strategy():
+    user = current_user()
+    data = request.get_json(silent=True) or {}
+    row = services.match_query(user).filter_by(id=data.get('match_id')).first()
+    if row is None:
+        return jsonify({'error': 'Match not found'}), 404
+    try:
+        row.strategy_image_url = upload_data_url(data.get('image_data'), 'strategies', f'strategy_{row.org_team_id}_{row.id}')
+    except UploadError as e:
+        return jsonify({'error': str(e)}), 400
+    db.session.commit()
+    return jsonify({'message': 'Strategy saved', 'url': row.strategy_image_url}), 200
+
+
+# ─── Imports (offline JSON files / QR scans) ──────────────────────────────
+
+def _import_item(user, data, fallback_event):
+    meta = data.get('metadata') or {}
+    team_key = meta.get('team_key')
+    if not team_key:
+        raise ValueError('missing team_key')
+    scouter = _scouter_for(user, meta.get('scouter_id') or meta.get('scout_id'))
+
+    if data.get('technical_specs') is not None or data.get('game_compliance') is not None:
+        ts = data.get('technical_specs') or {}
+        gc = data.get('game_compliance') or {}
+        auto = data.get('autonomous') or {}
+        dims = ts.get('dimensions') or {}
+        event = services.ensure_event(meta.get('event_key')) if meta.get('event_key') else fallback_event
+        if event is None:
+            raise ValueError('no active event for pit data')
+        upsert_pit(user, team_key, event, {
+            'team_name': meta.get('team_name'),
+            'drivetrain_type': ts.get('drivetrain'), 'motor_type': ts.get('motor_type'),
+            'motor_count': ts.get('motor_count'), 'weight': ts.get('weight_lbs'),
+            'dimensions_l': dims.get('length_in'), 'dimensions_w': dims.get('width_in'),
+            'max_fuel_capacity': gc.get('max_fuel_capacity'), 'climb_level': gc.get('climb_level'),
+            'intake_type': gc.get('intake_type'), 'scoring_preference': gc.get('scoring_preference'),
+            'auto_leave': auto.get('leave_starting_line'), 'auto_score_fuel': auto.get('score_fuel_hub'),
+            'auto_collect_fuel': auto.get('collect_extra_fuel'), 'auto_climb_l1': auto.get('climb_tower_l1'),
+            'notes': (data.get('analysis') or {}).get('notes') or data.get('notes'),
+        }, scouter)
+        return 'pit'
+
+    auto = data.get('autonomous') or {}
+    tele = data.get('teleop') or {}
+    end = data.get('endgame') or {}
+    upsert_match(user, meta.get('match_key'), team_key, {
+        'starting_position': auto.get('starting_position'), 'auto_trajectory': auto.get('trajectory'),
+        'auto_start_balls': auto.get('start_balls'), 'auto_balls_shot': auto.get('balls_shot'),
+        'auto_balls_scored': auto.get('balls_scored'), 'auto_climb': auto.get('climb'),
+        'teleop_intake_speed': tele.get('intake_speed'), 'teleop_shooter_accuracy': tele.get('shooter_accuracy'),
+        'teleop_balls_shot': tele.get('balls_shot'), 'passes_bump': tele.get('passes_bump'),
+        'passes_trench': tele.get('passes_trench'), 'endgame_climb': end.get('climb'),
+        'notes': data.get('notes'),
+    }, scouter)
+    return 'match'
+
 
 @scouting_bp.route('/api/import-scout-data', methods=['POST'])
+@admin_required
 def import_scout_data():
-    if 'user_id' not in session:
-        return jsonify({'error': 'Unauthorized'}), 401
-    
-    data_list = request.json
-    if not isinstance(data_list, list):
-        data_list = [data_list]
-        
-    success_count = 0
-    errors = []
-    
-    for item in data_list:
-        try:
-            data = item.get('data')
-            if not data: continue
-            
-            metadata = data.get('metadata', {})
-            team_key = metadata.get('team_key')
-            if not team_key: continue
-            
-            team_number = int(team_key.replace('frc', ''))
-            team = Team.query.filter_by(team_number=team_number).first()
-            if not team:
-                team = Team(tba_key=team_key, team_number=team_number, team_name=f"Team {team_number}")
-                db.session.add(team)
-                db.session.flush()
-            
-            # Use event from metadata or fallback to first event
-            event_key = metadata.get('event_key')
-            if not event_key and metadata.get('match_key'):
-                event_key = metadata.get('match_key').split('_')[0]
-            
-            if event_key:
-                event = Event.query.filter_by(tba_key=event_key).first()
-            else:
-                event = Event.query.first() # Fallback
-                
-            if not event:
-                # If no event in DB, we can't really save it properly without more info
-                # But let's try to create a placeholder if it's 2026
-                if event_key:
-                    event = Event(tba_key=event_key, name=f"Event {event_key}", year=2026)
-                    db.session.add(event)
-                    db.session.flush()
-                else:
-                    errors.append(f"Could not determine event for team {team_number}")
-                    continue
+    """Import a list of exported JSON / decoded QR payloads (upsert, safe to retry)."""
+    user = current_user()
+    items = request.get_json(silent=True)
+    if isinstance(items, dict):
+        items = [items]
+    if not isinstance(items, list) or len(items) > 500:
+        return jsonify({'success': False, 'error': 'Expected a list of up to 500 items'}), 400
 
-            if data.get('pit_data') or (data.get('technical_specs') and data.get('game_compliance')):
-                # Pit Data Import
-                p = data.get('pit_data') or data
-                tech = p.get('technical_specs', {})
-                game = p.get('game_compliance', {})
-                
-                existing = PitScoutData.query.filter_by(team_id=team.id, event_id=event.id).first()
-                if not existing:
-                    existing = PitScoutData(team_id=team.id, event_id=event.id)
-                    db.session.add(existing)
-                
-                # Update Pit Data (UPSERT)
-                existing.drivetrain_type = tech.get('drivetrain', 'Swerve')
-                existing.motor_type = tech.get('motor_type', 'Kraken X60')
-                existing.motor_count = int(tech.get('motor_count', 4))
-                existing.weight = float(tech.get('weight_lbs', 0))
-                existing.max_fuel_capacity = int(game.get('max_fuel_capacity', 50))
-                existing.climb_level = game.get('climb_level', 'None')
-                existing.notes = data.get('analysis', {}).get('notes', '')
-                success_count += 1
-            elif data.get('match_data') or (data.get('autonomous') and data.get('teleop')):
-                # Match Data Import
-                m = data.get('match_data') or data
-                auto = m.get('autonomous', {})
-                tele = m.get('teleop', {})
-                endgame = m.get('endgame', {})
-                match_num_raw = metadata.get('match_number') or metadata.get('match_key', '0').split('_')[-1]
-                match_num_str = ''.join(filter(str.isdigit, str(match_num_raw) or '0'))
-                match_num = int(match_num_str) if match_num_str else 0 # Default to 0 instead of crashing
-                
-                existing = MatchScoutData.query.filter_by(team_id=team.id, event_id=event.id, match_number=match_num).first()
-                if not existing:
-                    existing = MatchScoutData(
-                        team_id=team.id,
-                        event_id=event.id,
-                        match_number=match_num
-                    )
-                    db.session.add(existing)
-
-                # Update Match Data (UPSERT)
-                existing.auto_start_balls = int(auto.get('start_balls', 0))
-                existing.auto_balls_shot = int(auto.get('balls_shot', 0))
-                existing.auto_balls_scored = int(auto.get('balls_scored', 0))
-                existing.teleop_intake_speed = int(tele.get('intake_speed', 3))
-                existing.teleop_shooter_accuracy = int(tele.get('shooter_accuracy', 3))
-                existing.teleop_balls_shot = int(tele.get('balls_shot', 0))
-                existing.endgame_climb = endgame.get('climb', 'None')
-                existing.notes = m.get('notes', '')
-                
-                # Set scouter_id safely
-                try:
-                    existing.scouter_id = metadata.get('scouter_id') or session['user_id']
-                except Exception:
-                    pass
-                    
-                success_count += 1
-                    
-        except Exception as e:
-            errors.append(str(e))
+    fallback_event = services.active_event(user)
+    imported, errors = 0, []
+    for i, item in enumerate(items):
+        data = item.get('data') if isinstance(item, dict) and 'data' in item else item
+        if not isinstance(data, dict):
+            errors.append(f'Item {i + 1}: invalid format')
             continue
-            
+        try:
+            with db.session.begin_nested():
+                _import_item(user, data, fallback_event)
+            imported += 1
+        except Exception as e:  # keep importing the rest
+            errors.append(f"Item {i + 1} ({(data.get('metadata') or {}).get('team_key', '?')}): {e}")
     db.session.commit()
-    return jsonify({
-        'success': True, 
-        'imported_count': success_count, 
-        'errors': errors
-    })
+    return jsonify({'success': True, 'imported_count': imported, 'errors': errors})
+
+
+@scouting_bp.route('/api/manual-match', methods=['POST'])
+@member_required
+def manual_match():
+    """Enter a match without an assignment (event key + match + team)."""
+    user = current_user()
+    data = request.get_json(silent=True) or {}
+    event_key = (data.get('event_key') or (user.team.active_event_key if user.team else '') or '').strip()
+    level = _choice(data.get('comp_level'), {'qm', 'sf', 'f'}, 'qm')
+    number = _int(data.get('match_number'), 0, 1, 999)
+    if not event_key or not number:
+        return jsonify({'error': 'Event and match number are required'}), 400
+    match_key = f'{event_key}_{level}{number}' if level == 'qm' else \
+        f"{event_key}_{level}{_int(data.get('set_number'), 1, 1, 20)}m{number}"
+    try:
+        row = upsert_match(user, match_key, f"frc{_int(data.get('team_number'), 0, 1, 99999)}", data)
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
+    return jsonify({'success': True, 'match_id': row.id, 'match_key': match_key})
+
+
+# ─── Edit / delete (admins) ───────────────────────────────────────────────
+
+@scouting_bp.route('/api/match-data/<int:row_id>', methods=['DELETE'])
+@admin_required
+def delete_match_row(row_id):
+    row = services.match_query(current_user()).filter_by(id=row_id).first_or_404()
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify({'message': 'Deleted'})
+
+
+@scouting_bp.route('/api/pit-data/<int:row_id>', methods=['DELETE'])
+@admin_required
+def delete_pit_row(row_id):
+    row = services.pit_query(current_user()).filter_by(id=row_id).first_or_404()
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify({'message': 'Deleted'})
+
+
+# ─── CSV export ───────────────────────────────────────────────────────────
+
+def _csv_response(filename, header, rows):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(header)
+    for r in rows:
+        # Neutralise spreadsheet formula injection
+        w.writerow([("'" + c) if isinstance(c, str) and c[:1] in ('=', '+', '-', '@') else c for c in r])
+    return Response(buf.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename="{filename}"'})
+
+
+@scouting_bp.route('/api/export/matches.csv')
+@member_required
+def export_matches():
+    user = current_user()
+    year = request.args.get('year', type=int)
+    q = services.match_query(user).join(Event, MatchScoutData.event_id == Event.id)
+    if year:
+        q = q.filter(Event.year == year)
+    rows = q.order_by(Event.date, MatchScoutData.match_number).all()
+    header = ['event', 'match_key', 'match', 'team', 'auto_start', 'auto_shot', 'auto_scored', 'auto_climb',
+              'intake_speed', 'accuracy', 'teleop_shot', 'bump', 'trench', 'endgame_climb', 'notes', 'scouter']
+    data = [[m.event.tba_key if m.event else '', m.match_key or '', m.match_label,
+             m.team.team_number if m.team else '', m.auto_start_balls, m.auto_balls_shot, m.auto_balls_scored,
+             m.auto_climb, m.teleop_intake_speed, m.teleop_shooter_accuracy, m.teleop_balls_shot,
+             int(bool(m.passes_bump)), int(bool(m.passes_trench)), m.endgame_climb, m.notes or '',
+             m.scouter.name if m.scouter else ''] for m in rows]
+    return _csv_response(f'match_scouting_{year or "all"}.csv', header, data)
+
+
+@scouting_bp.route('/api/export/pits.csv')
+@member_required
+def export_pits():
+    user = current_user()
+    year = request.args.get('year', type=int)
+    q = services.pit_query(user).join(Event, PitScoutData.event_id == Event.id)
+    if year:
+        q = q.filter(Event.year == year)
+    header = ['event', 'team', 'drivetrain', 'motors', 'motor_count', 'weight_lbs', 'length_in', 'width_in',
+              'max_fuel', 'climb_level', 'intake', 'scoring', 'auto_leave', 'auto_score', 'auto_collect',
+              'auto_climb_l1', 'notes', 'photo', 'scouter']
+    data = [[p.event.tba_key if p.event else '', p.team.team_number if p.team else '', p.drivetrain_type,
+             p.motor_type, p.motor_count, p.weight, p.dimensions_l, p.dimensions_w, p.max_fuel_capacity,
+             p.climb_level, p.intake_type, p.scoring_preference, int(bool(p.auto_leave)),
+             int(bool(p.auto_score_fuel)), int(bool(p.auto_collect_fuel)), int(bool(p.auto_climb_l1)),
+             p.notes or '', p.photo_path or '', p.scouter.name if p.scouter else ''] for p in q.all()]
+    return _csv_response(f'pit_scouting_{year or "all"}.csv', header, data)

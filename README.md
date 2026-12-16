@@ -1,116 +1,95 @@
-# 🤖 StanRobotix Scouting Ecosystem v2.0 — Team 6622
+# StanRobotix Scouting — Team 6622
 
-A **premium, high-performance scouting platform** engineered for the **FIRST Robotics Competition (FRC)**. This application centralizes match intelligence, pit specifications, and strategic heatmaps into a unified, elite-tier ecosystem.
+Match scouting, pit scouting, analytics, pick list and drive-team briefings for FIRST Robotics Competition teams.
+Works on phones (bottom tab bar, big touch targets, offline queue), tablets (icon rail) and computers (full sidebar).
 
-Designed and refined by **Team 6622 — StanRobotix** for the **2026 FRC Season**.
+- **Backend**: Flask 3, SQLAlchemy 2, Flask-Migrate (Alembic), PostgreSQL in production / SQLite locally
+- **Frontend**: server-rendered Jinja templates, Tailwind (Play CDN), vanilla JS, Chart.js
+- **Data**: The Blue Alliance API v3 (cached in the database), Statbotics, Cloudinary for photos
 
----
+## Run it locally
 
-## ⚡ 2026 Season: RECHARGED
-The platform is built to handle the precision and speed of the **2026 FRC Game**:
-- 🎨 **Visual Trajectory Tracking**: Advanced canvas interface for recording autonomous paths with high-fidelity background mapping.
-- 📉 **Autonomous Heatmaps**: Aggregated analysis of team paths across multiple matches to identify "Power Lanes" and high-risk zones.
-- 🕒 **Season-Aware Persistence**: One-click switching between current and historical seasons, with data isolation and cross-year analytics.
-- 📱 **True PWA Capability**: Field-ready offline scouting with intelligent synchronization for high-interference arenas.
-
----
-
-## 🏗️ Core Platform Features
-
-### 🏢 Elite Admin Hub & Fleet Management
-The nerve center for mission control and user oversight:
-- **Assignment Engine**: Automated and manual distribution of match and pit scouting duties to available scouts.
-- **Multi-Role Flexible System**: Custom role arrays allowing members to hold multiple simultaneous permissions (e.g., *Captain + Head Scout + Driver*).
-- **Real-Time Member Directory**: Live monitoring of scout contributions with "Lifetime" and "Season-Specific" performance metrics.
-- **Access Control**: One-click approval/revocation and plain-password overrides for rapid field support.
-
-### 📈 Tactical Analytics & Scouting
-Decision-making powered by objective, high-quality data:
-- **Match Scouting**: Real-time scoring interface with integrated autonomous strategy tracking.
-- **Pit Scouting**: Intelligent pre-filling system using existing team keys and nicknames to minimize data entry errors.
-- **Teams Directory**: Deep-dive profile for every team at the event, featuring historical performance and trajectory overlays.
-- **Briefing Hub**: Automated pre-match reports summarizing ally strengths and opponent weaknesses for the drive team.
-
-### 👤 Personal Performance Portfolios
-Empowering scouts to manage their own digital presence:
-- **Progress Tracking**: Personal dashboard showing Matches vs. Pits scouted and data accuracy scores.
-- **Profile Cloud Sync**: Profile customization with secure image uploads via **Cloudinary**.
-- **Onboarding Key System**: Secure, invitation-based registration to protect team data integrity.
-
----
-
-## 🛠️ Performance Architecture
-- **Backend Core**: Python 3.10+ | Flask | SQLAlchemy (PostgreSQL)
-- **Persistence Layer**: Resilient `safe_set` logic to handle production schema drift without interruption.
-- **Frontend Engine**: Vanilla High-Performance JS | Tailwind CSS | HTML5 Semantic Structure
-- **Global Data Hub**: Bi-directional syncing with **The Blue Alliance** and **Statbotics** v3.
-- **Deployment**: Enterprise-ready Docker orchestration via `render.yaml`.
-
----
-
-## 🚀 Deployment & Initialization
-
-### 1. Production Environment
-Configured for **Render**. Ensure `DATABASE_URL` and `CLOUDINARY_URL` are present in your production environment variables.
-
-### 2. Team Initialization
-Run the specialized promote scripts to set up the **StanRobotix** roster (Danaé, Jisoo, Saulius, etc.) or promote individual admins:
 ```bash
-python3 scripts/promote_admin.py someone@stanrobotix.com
+python3 -m venv venv && source venv/bin/activate
+pip install -r backend/requirements.txt
+cp .env.example .env          # then put a random SECRET_KEY in it
+cd backend && flask --app app.py db upgrade && cd ..
+python scripts/dev_seed.py    # optional: demo team 6622, fake event, sample data (SQLite only)
+python backend/app.py         # http://localhost:5002
 ```
 
-### 3. Local Development (MacOS/Linux/Windows)
-To run the ecosystem on your local machine with a local PostgreSQL instance:
+The seed script prints the demo accounts. Their shared password only works on your local SQLite database.
 
-**A. Prerequisites**
-- Python 3.10+
-- PostgreSQL installed and running (`brew install postgresql` on Mac)
+To create a real first admin on any database:
 
-**B. Setup Environment**
-1. Clone the repository and navigate to the root:
-   ```bash
-   cd "Scouting App"
-   ```
-2. Create and activate a virtual environment:
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   ```
-3. Install dependencies:
-   ```bash
-   pip install -r backend/requirements.txt
-   ```
-
-**C. Database Configuration**
-1. Create a local database:
-   ```bash
-   createdb frc_scouting
-   ```
-2. Create a `.env` file in the `backend/` directory:
-   ```env
-   DATABASE_URL=postgresql://localhost/frc_scouting
-   SECRET_KEY=your_secret_key_here
-   TBA_API_KEY=your_tba_key
-   CLOUDINARY_URL=your_cloudinary_url (optional for local)
-   ```
-3. Initialize the database schema:
-   ```bash
-   python3 backend/scripts/reset_and_init.py
-   ```
-
-**D. Run the Application**
 ```bash
-cd backend
-flask run --port=5001
+cd backend && flask --app app.py create-admin
 ```
-The app will be available at **[http://localhost:5001](http://localhost:5001)**.
 
-### 4. LIVE Endpoint
-Production Hub: **[https://frc-scouting-app.nayl.ca/](https://frc-scouting-app.nayl.ca/)**
+## Environment variables
 
----
+| Variable | Required | What it is |
+| --- | --- | --- |
+| `SECRET_KEY` | yes in production | Long random string that signs sessions. `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `DATABASE_URL` | yes in production | PostgreSQL URL (Supabase, Neon, Render…). Defaults to `data/scouting.db` |
+| `TBA_API_KEY` | yes | Read key from thebluealliance.com/account |
+| `CLOUDINARY_URL` | for photos | `cloudinary://key:secret@cloud` |
+| `ALLOWED_ORIGINS` | optional | Extra origins allowed to call the API (comma separated), e.g. the Capacitor app |
+| `SETUP_SECRET` | optional | Enables `/api/auth/setup-admin` for bootstrapping; remove it afterwards |
+| `FLASK_ENV` | optional | `production` turns on secure cookies and HSTS |
 
-## 🤝 Creative Commons & Contribution
-Built with the spirit of **Gracious Professionalism**. Team 6622 encourages forks and contributions to advance the standard of FRC scouting technology.
+## Deploying (Vercel or Render)
 
-© **Nayl Lahlou** — Lead Architect, Team 6622
+1. Set the environment variables above in the hosting dashboard.
+2. **Run the database migration against the production database before the new code goes live**:
+   ```bash
+   cd backend && DATABASE_URL="postgresql://…" flask --app app.py db upgrade
+   ```
+   Migration `0002` is safe on the existing database: it adds the new columns, fills them from existing data,
+   drops the plain-text password column and invalidates old reset links.
+3. Deploy. `vercel.json` sends every request to Flask; Render can use
+   `gunicorn --chdir backend app:app`.
+
+After a schema change: `flask --app app.py db migrate -m "what changed"`, review the file in
+`backend/migrations/versions/`, then `db upgrade`.
+
+## Mobile app (Capacitor)
+
+`capacitor.config.json` loads the deployed site. Replace `YOUR-DEPLOYMENT-URL` with your HTTPS URL,
+add that origin to `ALLOWED_ORIGINS` if needed, then `npx cap sync`. The site is also an installable PWA:
+on a phone, open it in the browser and choose “Add to Home Screen”.
+
+## How scouting works at an event
+
+1. An admin picks the event in **Admin hub → Event being scouted** (or leaves it on automatic).
+2. **Assignments → Next 6 matches / All pits** spreads work across Stand Scouts and Pit Scouts,
+   keeping binômes together and skipping our own robot.
+3. Scouts open their assignment from the dashboard. Forms save a draft on the phone as they go.
+   Without a connection, the report is kept on the phone and sent automatically when the signal comes back.
+   It can also be shared as a QR code or a file, which an admin imports from **Analytics → Import**.
+4. Strategy uses **Teams**, **Rankings**, **Analytics**, the **Pick list** and the **Match briefing**.
+
+## Security notes
+
+- Passwords are only stored hashed. Admins can't see passwords; they create a one-time reset link instead.
+- Every scouting row belongs to the team that collected it; teams never see or change each other's data.
+- Login, registration and team-join are rate limited. Cross-site POSTs are rejected.
+- The old repository history contains a Blue Alliance API key and default passwords:
+  rotate the TBA key and make sure no account still uses a published default password
+  (those accounts are forced to change it at next login).
+
+## Project layout
+
+```
+backend/
+  app.py            Flask app, security headers, error pages, CLI
+  models.py         Database models
+  security.py       Sessions, decorators, rate limiting, password rules
+  services.py       Shared queries and statistics (power score, team stats…)
+  frc_api.py        The Blue Alliance / Statbotics client with caching
+  routes/           Blueprints: pages, auth, admin, scouting, assignments, teams, analytics, picklist, briefing, pwa
+  templates/        Jinja pages (all extend base.html)
+  migrations/       Alembic migrations
+frontend/shared/    app.css (design system), app.js (helpers, offline queue), translator.js, field image
+scripts/dev_seed.py Local demo data
+```

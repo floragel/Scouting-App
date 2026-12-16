@@ -1,418 +1,135 @@
-<!DOCTYPE html>
-
-<html class="dark" lang="en">
-
-<head>
-  <script src="/shared_assets/translator.js"></script>
-  <script src="/shared_assets/api_config.js"></script>
-  <meta charset="utf-8" />
-  <meta content="width=device-width, initial-scale=1.0" name="viewport" />
-  <title>FRC Scouting App - Authentication</title>
-  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap"
-    rel="stylesheet" />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
-    rel="stylesheet" />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
-    rel="stylesheet" />
-  <script id="tailwind-config">
-    tailwind.config = {
-      darkMode: "class",
-      theme: {
-        extend: {
-          colors: {
-            "primary": "#0d6cf2",
-            "background-light": "#f5f7f8",
-            "background-dark": "#101722",
-          },
-          fontFamily: {
-            "display": ["Space Grotesk", "sans-serif"]
-          },
-          borderRadius: { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" },
-        },
-      },
-    }
-  </script>
-  <style>
-    body {
-      font-family: 'Space Grotesk', sans-serif;
-    }
-
-    .glass-effect {
-      background: rgba(24, 36, 52, 0.8);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(49, 72, 104, 0.5);
-    }
-
-    .auth-gradient {
-      background: radial-gradient(circle at top right, rgba(13, 108, 242, 0.15), transparent),
-        radial-gradient(circle at bottom left, rgba(13, 108, 242, 0.05), transparent);
-    }
-  </style>
-</head>
-
-<body
-  class="bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 min-h-screen flex flex-col font-display auth-gradient">
-  <!-- Top Navigation Bar -->
-  <nav
-    class="w-full border-b border-primary/20 bg-background-light/50 dark:bg-background-dark/50 backdrop-blur-md sticky top-0 z-50">
-    <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <div class="w-8 h-8 bg-primary rounded-lg flex items-center justify-center text-white">
-          <span class="material-symbols-outlined text-xl">precision_manufacturing</span>
-        </div>
-        <h1 class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">FRC-<span
-            class="text-primary">Scouting-App</span></h1>
-      </div>
-      <div class="flex items-center gap-4">
-        <span
-          class="text-xs font-medium px-2 py-1 rounded bg-primary/10 text-primary border border-primary/20 uppercase tracking-widest">FRC
-          Scouting v2.4</span>
-      </div>
+{% extends 'base.html' %}
+{% block title %}{{ {'register': 'Create account', 'reset': 'Reset password'}.get(mode, 'Sign in') }}{% endblock %}
+{% block public %}
+<div class="min-h-[100dvh] grid lg:grid-cols-[1fr_minmax(420px,520px)]">
+  <!-- Field-side panel (desktop / large tablets) -->
+  <section class="hidden lg:flex flex-col justify-between p-12 bg-panel border-r border-line relative overflow-hidden">
+    <div class="flex items-center gap-3">
+      <span class="bumper bumper-red text-2xl">SCOUT</span>
+      <span class="font-display text-2xl font-bold">StanRobotix Scouting</span>
     </div>
-  </nav>
-  <!-- Main Content Area -->
-  <main class="flex-grow flex items-center justify-center p-6">
-    <div class="w-full max-w-[440px]">
-      <!-- Auth Card -->
-      <div class="glass-effect rounded-xl shadow-2xl p-8 border border-white/5 relative overflow-hidden">
-        <!-- Visual Accent Line -->
-        <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary/20 via-primary to-primary/20"></div>
-        <!-- Header -->
-        <div class="text-center mb-8">
-          <div
-            class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 mb-4 border border-primary/20">
-            <span class="material-symbols-outlined text-primary text-3xl">lock_open</span>
-          </div>
-          <h2 id="auth-title" class="text-2xl font-bold text-slate-900 dark:text-white">FRC Scouting App Login</h2>
-          <p id="auth-desc" class="text-slate-500 dark:text-slate-400 mt-2 text-sm font-light leading-relaxed">
-            Access the scouting interface to manage team match data.
-          </p>
-        </div>
-        <!-- Login Form -->
-        <form id="auth-form" class="space-y-5">
-          <div id="name-container" class="hidden">
-            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5 ml-1">Full
-              Name</label>
-            <div class="relative group">
-              <div
-                class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 group-focus-within:text-primary transition-colors">
-                <span class="material-symbols-outlined text-xl">person</span>
-              </div>
-              <input id="name-input"
-                class="w-full bg-slate-100 dark:bg-background-dark border border-slate-200 dark:border-slate-700 rounded-lg py-3 pl-11 pr-4 text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                placeholder="Jean Dupont" type="text" />
-            </div>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5 ml-1">Email</label>
-            <div class="relative group">
-              <div
-                class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 group-focus-within:text-primary transition-colors">
-                <span class="material-symbols-outlined text-xl">mail</span>
-              </div>
-              <input id="email-input"
-                class="w-full bg-slate-100 dark:bg-background-dark border border-slate-200 dark:border-slate-700 rounded-lg py-3 pl-11 pr-4 text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                placeholder="you@email.com" type="email" required />
-            </div>
-          </div>
-          <div>
-            <div class="flex justify-between items-center mb-1.5 ml-1">
-              <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">Password</label>
-              <a id="forgot-password-link" class="text-xs font-medium text-primary hover:text-primary/80 transition-colors" href="#">Forgot
-                password?</a>
-            </div>
-            <div class="relative group">
-              <div
-                class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 group-focus-within:text-primary transition-colors">
-                <span class="material-symbols-outlined text-xl">key</span>
-              </div>
-              <input id="password-input"
-                class="w-full bg-slate-100 dark:bg-background-dark border border-slate-200 dark:border-slate-700 rounded-lg py-3 pl-11 pr-12 text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                placeholder="••••••••" type="password" required />
-              <button id="toggle-password-visibility"
-                class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-200 transition-colors"
-                type="button">
-                <span id="password-eye-icon" class="material-symbols-outlined text-xl">visibility</span>
-              </button>
-            </div>
-          </div>
-          <div class="pt-2">
-            <button
-              class="w-full bg-primary hover:bg-primary/90 text-white font-bold py-3.5 rounded-lg shadow-lg shadow-primary/20 transition-all flex items-center justify-center gap-2 group"
-              type="submit">
-              <span id="submit-text">Sign In</span>
-              <span
-                class="material-symbols-outlined text-lg group-hover:translate-x-1 transition-transform">arrow_forward</span>
-            </button>
-          </div>
-        </form>
-        <!-- Footer -->
-        <div class="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800 text-center">
-          <p id="toggle-text" class="text-sm text-slate-500 dark:text-slate-400">
-            Don't have an account yet?
-            <a id="toggle-auth"
-              class="text-primary font-bold hover:underline underline-offset-4 ml-1 cursor-pointer">Create an
-              account</a>
-          </p>
-          <p id="error-message" class="text-red-500 text-sm mt-4 hidden"></p>
-        </div>
-      </div>
-      <!-- Visual Info Card (Below Auth) -->
-      <div class="mt-8 grid grid-cols-2 gap-4">
-        <div class="glass-effect p-4 rounded-lg flex items-start gap-3">
-          <span class="material-symbols-outlined text-primary text-xl">analytics</span>
-          <div>
-            <p class="text-xs font-bold text-slate-900 dark:text-white">Real-time Data</p>
-            <p class="text-[10px] text-slate-500">Syncing with pit servers.</p>
-          </div>
-        </div>
-        <div class="glass-effect p-4 rounded-lg flex items-start gap-3">
-          <span class="material-symbols-outlined text-primary text-xl">security</span>
-          <div>
-            <p class="text-xs font-bold text-slate-900 dark:text-white">Secure Access</p>
-            <p class="text-[10px] text-slate-500">End-to-end encrypted.</p>
-          </div>
-        </div>
-      </div>
-      <!-- App Info -->
-      <div class="mt-12 text-center opacity-40">
-        <div class="flex justify-center gap-6 mb-4">
-          <div class="size-6 text-slate-900 dark:text-white">
-            <svg fill="none" viewbox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-              <path
-                d="M42.4379 44C42.4379 44 36.0744 33.9038 41.1692 24C46.8624 12.9336 42.2078 4 42.2078 4L7.01134 4C7.01134 4 11.6577 12.932 5.96912 23.9969C0.876273 33.9029 7.27094 44 7.27094 44L42.4379 44Z"
-                fill="currentColor"></path>
-            </svg>
-          </div>
-        </div>
-        <p class="text-[10px] uppercase tracking-widest text-slate-900 dark:text-slate-100">Designed for FRC Scouting
-          App
-          Team 2024</p>
-      </div>
+    <div class="max-w-xl">
+      <p class="font-display font-bold text-6xl leading-[0.95]">Every match,<br>every robot,<br>on the record.</p>
+      <p class="mt-6 text-lg text-muted max-w-md">Match and pit scouting, rankings and pick lists for FIRST Robotics Competition teams. Works on phones in the stands, tablets in the pits and laptops in the strategy room.</p>
     </div>
-  </main>
-  <!-- Background Decoration -->
-  <div class="fixed top-0 right-0 -z-10 w-1/3 h-1/2 bg-primary/5 blur-[120px] rounded-full"></div>
-  <div class="fixed bottom-0 left-0 -z-10 w-1/4 h-1/3 bg-primary/5 blur-[100px] rounded-full"></div>
-  <script>
-    document.addEventListener('DOMContentLoaded', () => {
-      const form = document.getElementById('auth-form');
-      const toggleBtn = document.getElementById('toggle-auth');
-      const toggleText = document.getElementById('toggle-text');
-      const title = document.getElementById('auth-title');
-      const desc = document.getElementById('auth-desc');
-      const nameContainer = document.getElementById('name-container');
-      const submitText = document.getElementById('submit-text');
-      const errorMsg = document.getElementById('error-message');
+    <div class="flex gap-3" aria-hidden="true">
+      <span class="bumper bumper-red text-3xl">6622</span><span class="bumper bumper-red text-3xl">254</span><span class="bumper bumper-red text-3xl">1114</span>
+      <span class="text-muted font-display text-3xl self-center px-2">vs</span>
+      <span class="bumper bumper-blue text-3xl">118</span><span class="bumper bumper-blue text-3xl">2056</span><span class="bumper bumper-blue text-3xl">33</span>
+    </div>
+  </section>
 
-      const emailInput = document.getElementById('email-input');
-      const passwordInput = document.getElementById('password-input');
-      const nameInput = document.getElementById('name-input');
-      const passwordContainer = passwordInput.closest('div').parentElement; // the outer <div> wrapping password
-      const forgotLink = document.getElementById('forgot-password-link');
+  <section class="flex flex-col justify-center px-5 py-10 sm:px-10">
+    <div class="w-full max-w-sm mx-auto">
+      <div class="lg:hidden flex items-center gap-3 mb-8">
+        <span class="bumper bumper-red text-xl">SCOUT</span><span class="font-display text-xl font-bold">StanRobotix Scouting</span>
+      </div>
+      <h1 id="auth-title" class="page-title">Sign in</h1>
+      <p id="auth-sub" class="text-muted mt-1 mb-6">Use the account you created for your team.</p>
 
-      // Mode: 'login' | 'register' | 'forgot' | 'reset'
-      let mode = 'login';
+      <form id="auth-form" class="flex flex-col gap-4" novalidate>
+        <div id="f-name" class="hidden">
+          <label class="label" for="name">Full name</label>
+          <input id="name" class="field" autocomplete="name" maxlength="100">
+        </div>
+        <div id="f-email">
+          <label class="label" for="email">Email</label>
+          <input id="email" type="email" class="field" autocomplete="email" inputmode="email" required>
+        </div>
+        <div id="f-password">
+          <div class="flex justify-between items-baseline">
+            <label class="label" for="password" id="password-label">Password</label>
+            <button type="button" id="forgot-link" class="text-sm font-semibold text-accent-ink hover:underline">Forgot password?</button>
+          </div>
+          <div class="relative">
+            <input id="password" type="password" class="field pr-12" autocomplete="current-password" minlength="8" required>
+            <button type="button" class="absolute right-1 top-1/2 -translate-y-1/2 btn btn-ghost btn-sm btn-icon" onclick="togglePw()" aria-label="Show password"><span class="material-symbols-outlined" id="pw-eye">visibility</span></button>
+          </div>
+          <p id="pw-hint" class="hidden text-sm text-muted mt-1">At least 8 characters.</p>
+        </div>
+        <p id="auth-msg" class="hidden text-sm rounded-lg px-3 py-2" role="alert"></p>
+        <button id="submit-btn" type="submit" class="btn btn-primary w-full mt-1">Sign in</button>
+      </form>
+      <p class="mt-6 text-center text-muted" id="switch-row">
+        <span id="switch-text">New to the team app?</span>
+        <a id="switch-link" href="/register" class="font-semibold text-accent-ink hover:underline">Create an account</a>
+      </p>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  let mode = {{ mode|tojson }};
+  const nextUrl = {{ next|tojson }};
+  const token = new URLSearchParams(location.search).get('token') || '';
+  const $ = (id) => document.getElementById(id);
 
-      // Check if we're on /reset-password with a token
-      const urlParams = new URLSearchParams(window.location.search);
-      const resetToken = urlParams.get('token');
-      if (window.location.pathname === '/reset-password' && resetToken) {
-        mode = 'reset';
+  function setMode(m) {
+    mode = m;
+    const copy = {
+      login: ['Sign in', 'Use the account you created for your team.', 'Sign in'],
+      register: ['Create your account', 'After signing up you will join your team with its access code.', 'Create account'],
+      forgot: ['Forgot your password?', 'Ask an admin of your team to open Admin hub → Members → Reset password. They will give you a one-time link.', 'Back to sign in'],
+      reset: ['Choose a new password', 'This link works once and expires after 24 hours.', 'Save new password'],
+    }[m];
+    $('auth-title').textContent = copy[0];
+    $('auth-sub').textContent = copy[1];
+    $('submit-btn').textContent = copy[2];
+    $('f-name').classList.toggle('hidden', m !== 'register');
+    $('f-email').classList.toggle('hidden', m === 'reset' || m === 'forgot');
+    $('f-password').classList.toggle('hidden', m === 'forgot');
+    $('forgot-link').classList.toggle('hidden', m !== 'login');
+    $('pw-hint').classList.toggle('hidden', !(m === 'register' || m === 'reset'));
+    $('password-label').textContent = m === 'reset' ? 'New password' : 'Password';
+    $('password').autocomplete = m === 'login' ? 'current-password' : 'new-password';
+    $('switch-row').classList.toggle('hidden', m === 'reset');
+    $('switch-text').textContent = m === 'register' ? 'Already have an account?' : 'New to the team app?';
+    $('switch-link').textContent = m === 'register' ? 'Sign in' : 'Create an account';
+    $('switch-link').href = m === 'register' ? '/login' : '/register';
+    showMsg('');
+    if (m === 'reset' && !token) showMsg('This page needs the reset link your admin gave you.', true);
+  }
+
+  function showMsg(text, isError) {
+    const el = $('auth-msg');
+    el.textContent = text;
+    el.classList.toggle('hidden', !text);
+    el.className = 'text-sm rounded-lg px-3 py-2 ' + (text ? '' : 'hidden ') +
+      (isError ? 'bg-red/10 text-red border border-red/30' : 'bg-good/10 text-good border border-good/30');
+  }
+
+  function togglePw() {
+    const p = $('password');
+    p.type = p.type === 'password' ? 'text' : 'password';
+    $('pw-eye').textContent = p.type === 'password' ? 'visibility' : 'visibility_off';
+  }
+
+  $('forgot-link').addEventListener('click', () => setMode('forgot'));
+  $('switch-link').addEventListener('click', (e) => { e.preventDefault(); setMode(mode === 'register' ? 'login' : 'register'); history.replaceState(null, '', mode === 'register' ? '/register' : '/login'); });
+
+  $('auth-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (mode === 'forgot') { setMode('login'); return; }
+    const btn = $('submit-btn');
+    btn.disabled = true;
+    try {
+      if (mode === 'reset') {
+        const d = await api('/api/auth/reset-password', 'POST', { token, new_password: $('password').value });
+        showMsg(d.message);
+        setTimeout(() => { location.href = '/login'; }, 1200);
+        return;
       }
-
-      function updateUI() {
-        errorMsg.classList.add('hidden');
-        if (mode === 'login') {
-          title.textContent = 'FRC Scouting App Login';
-          desc.textContent = "Access the scouting interface to manage team match data.";
-          nameContainer.classList.add('hidden');
-          nameInput.removeAttribute('required');
-          passwordContainer.classList.remove('hidden');
-          passwordInput.setAttribute('required', 'true');
-          submitText.textContent = 'Sign In';
-          if (forgotLink) forgotLink.style.display = '';
-          toggleText.innerHTML = `Don't have an account yet? <a id="toggle-auth" class="text-primary font-bold hover:underline underline-offset-4 ml-1 cursor-pointer">Create an account</a>`;
-          bindToggle();
-        } else if (mode === 'register') {
-          title.textContent = 'Create Account';
-          desc.textContent = "Join your team to collect and analyze FRC performance data in real time.";
-          nameContainer.classList.remove('hidden');
-          nameInput.setAttribute('required', 'true');
-          passwordContainer.classList.remove('hidden');
-          passwordInput.setAttribute('required', 'true');
-          submitText.textContent = 'Create Account';
-          if (forgotLink) forgotLink.style.display = 'none';
-          toggleText.innerHTML = `Already a member? <a id="toggle-auth" class="text-primary font-bold hover:underline underline-offset-4 ml-1 cursor-pointer">Sign In</a>`;
-          bindToggle();
-        } else if (mode === 'forgot') {
-          title.textContent = 'Reset Password';
-          desc.textContent = "Enter your email address and we'll generate a reset link.";
-          nameContainer.classList.add('hidden');
-          nameInput.removeAttribute('required');
-          passwordContainer.classList.add('hidden');
-          passwordInput.removeAttribute('required');
-          submitText.textContent = 'Send Reset Link';
-          if (forgotLink) forgotLink.style.display = 'none';
-          toggleText.innerHTML = `Remember your password? <a id="toggle-auth" class="text-primary font-bold hover:underline underline-offset-4 ml-1 cursor-pointer">Sign In</a>`;
-          bindToggle();
-        } else if (mode === 'reset') {
-          title.textContent = 'Set New Password';
-          desc.textContent = "Enter your new password below.";
-          nameContainer.classList.add('hidden');
-          nameInput.removeAttribute('required');
-          // Reuse password field for new password
-          passwordContainer.classList.remove('hidden');
-          passwordInput.setAttribute('required', 'true');
-          passwordInput.placeholder = 'New password';
-          // Hide email field
-          emailInput.closest('div').parentElement.classList.add('hidden');
-          emailInput.removeAttribute('required');
-          submitText.textContent = 'Reset Password';
-          if (forgotLink) forgotLink.style.display = 'none';
-          toggleText.innerHTML = `<a id="toggle-auth" class="text-primary font-bold hover:underline underline-offset-4 ml-1 cursor-pointer" onclick="window.location.href='/login'">Back to Login</a>`;
-        }
-      }
-
-      function bindToggle() {
-        const btn = document.getElementById('toggle-auth');
-        if (btn) {
-          btn.addEventListener('click', () => {
-            if (mode === 'login') mode = 'register';
-            else if (mode === 'register') mode = 'login';
-            else if (mode === 'forgot') mode = 'login';
-            updateUI();
-          });
-        }
-      }
-
-      // Forgot password link
-      if (forgotLink) {
-        forgotLink.addEventListener('click', (e) => {
-          e.preventDefault();
-          mode = 'forgot';
-          updateUI();
-        });
-      }
-
-      // Form submission
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        errorMsg.classList.add('hidden');
-
-        if (mode === 'login' || mode === 'register') {
-          const payload = {
-            email: emailInput.value,
-            password: passwordInput.value
-          };
-          if (mode === 'register') payload.name = nameInput.value;
-
-          const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
-
-          try {
-            const res = await window.apiFetch(endpoint, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            });
-            const data = await res.json();
-
-            if (res.ok) {
-              if (data.user && !data.user.team_id) {
-                window.location.href = '/onboarding';
-              } else {
-                window.location.href = '/events';
-              }
-            } else {
-              errorMsg.textContent = data.error || 'An error occurred';
-              errorMsg.classList.remove('hidden');
-              errorMsg.classList.add('text-red-500');
-              errorMsg.classList.remove('text-emerald-500');
-            }
-          } catch (err) {
-            errorMsg.textContent = 'Network error';
-            errorMsg.classList.remove('hidden');
-          }
-        } else if (mode === 'forgot') {
-          try {
-            const res = await window.apiFetch('/api/auth/forgot-password', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ email: emailInput.value })
-            });
-            const data = await res.json();
-
-            if (res.ok) {
-              errorMsg.classList.remove('hidden', 'text-red-500');
-              errorMsg.classList.add('text-emerald-500');
-              if (data.reset_url) {
-                errorMsg.innerHTML = `✅ Reset link generated! <a href="${data.reset_url}" class="underline font-bold">Click here to reset</a>`;
-              } else {
-                errorMsg.textContent = data.message || 'Check with your admin for the reset link.';
-              }
-            } else {
-              errorMsg.textContent = data.error || 'An error occurred';
-              errorMsg.classList.remove('hidden', 'text-emerald-500');
-              errorMsg.classList.add('text-red-500');
-            }
-          } catch (err) {
-            errorMsg.textContent = 'Network error';
-            errorMsg.classList.remove('hidden');
-          }
-        } else if (mode === 'reset') {
-          try {
-            const res = await window.apiFetch('/api/auth/reset-password', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ token: resetToken, new_password: passwordInput.value })
-            });
-            const data = await res.json();
-
-            if (res.ok) {
-              errorMsg.classList.remove('hidden', 'text-red-500');
-              errorMsg.classList.add('text-emerald-500');
-              errorMsg.textContent = '✅ ' + (data.message || 'Password reset! Redirecting...');
-              setTimeout(() => { window.location.href = '/login'; }, 2000);
-            } else {
-              errorMsg.textContent = data.error || 'An error occurred';
-              errorMsg.classList.remove('hidden', 'text-emerald-500');
-              errorMsg.classList.add('text-red-500');
-            }
-          } catch (err) {
-            errorMsg.textContent = 'Network error';
-            errorMsg.classList.remove('hidden');
-          }
-        }
-      });
-
-      // Password visibility toggle
-      const togglePwBtn = document.getElementById('toggle-password-visibility');
-      const pwEyeIcon = document.getElementById('password-eye-icon');
-      if (togglePwBtn && passwordInput) {
-        togglePwBtn.addEventListener('click', () => {
-          if (passwordInput.type === 'password') {
-            passwordInput.type = 'text';
-            pwEyeIcon.textContent = 'visibility_off';
-          } else {
-            passwordInput.type = 'password';
-            pwEyeIcon.textContent = 'visibility';
-          }
-        });
-      }
-
-      // Initialize UI based on mode
-      updateUI();
-    });
-  </script>
-
-  <footer
-    class="h-10 border-t border-slate-200 dark:border-slate-800 bg-background-light dark:bg-slate-950 flex items-center px-6 justify-center shrink-0 mt-auto">
-    <p class="text-xs text-slate-500 font-medium">© Nayl Lahlou, Team 6622 FRC-Scouting-App</p>
-  </footer>
-
-</body>
-
-</html>
+      const body = { email: $('email').value.trim(), password: $('password').value };
+      if (mode === 'register') body.name = $('name').value.trim();
+      const d = await api(mode === 'login' ? '/api/auth/login' : '/api/auth/register', 'POST', body);
+      location.href = (mode === 'login' && nextUrl && !d.redirect.includes('change_password')) ? nextUrl : (d.redirect || '/onboarding');
+    } catch (err) {
+      showMsg(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  setMode(mode);
+</script>
+{% endblock %}

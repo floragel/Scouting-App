@@ -1,840 +1,324 @@
-<!DOCTYPE html>
-<html class="dark" lang="en">
-<head>
-    <script src="/shared_assets/translator.js"></script>
-    <meta charset="utf-8" />
-    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
-    <title>Admin Scout Management Hub | FRC Scouting App</title>
-    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet" />
-    <script id="tailwind-config">
-        tailwind.config = {
-            darkMode: "class",
-            theme: {
-                extend: {
-                    colors: {
-                        "primary": "#0d6cf2",
-                        "background-light": "#f5f7f8",
-                        "background-dark": "#101722",
-                    },
-                    fontFamily: {
-                        "display": ["Space Grotesk", "sans-serif"]
-                    },
-                },
-            },
-        }
-    </script>
-    <style>
-        body { font-family: 'Space Grotesk', sans-serif; }
-        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #314868; border-radius: 10px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #0d6cf2; }
-    </style>
-</head>
-<body class="bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 min-h-screen flex flex-col font-display">
-    <header class="flex items-center justify-between whitespace-nowrap border-b border-solid border-slate-200 dark:border-slate-800 px-6 py-3 bg-white dark:bg-[#161e2b] sticky top-0 z-50">
-        <div class="flex items-center gap-8">
-            <div class="flex items-center gap-3 text-primary">
-                <div class="size-8 bg-primary/10 rounded-lg flex items-center justify-center">
-                    <span class="material-symbols-outlined text-primary">precision_manufacturing</span>
-                </div>
-                <h2 class="text-slate-900 dark:text-white text-lg font-bold">FRC Scouting App Hub</h2>
-            </div>
-            <nav class="hidden md:flex items-center gap-6">
-                <a class="text-slate-600 dark:text-slate-400 hover:text-primary text-sm font-medium transition-colors" href="/events">Explore Events</a>
-                <a class="text-primary text-sm font-bold border-b-2 border-primary pb-1" href="/admin-hub">Scout Management</a>
-                <a class="text-slate-600 dark:text-slate-400 hover:text-primary text-sm font-medium transition-colors" href="/head-scout-stats">Analytics Hub</a>
-                <a class="text-slate-600 dark:text-slate-400 hover:text-primary text-sm font-medium transition-colors" href="/picklist">Pick List Board</a>
-            </nav>
-        </div>
-        <div class="flex items-center gap-4">
-            <button id="invite-btn" class="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-sm font-bold rounded-lg transition-all shadow-lg shadow-primary/20">
-                <span class="material-symbols-outlined text-sm">person_add</span>
-                <span id="invite-text">Invite Member</span>
-            </button>
-            <a href="/profile" class="size-9 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden border-2 border-primary/20 hover:border-primary transition-colors block cursor-pointer">
-                <img class="w-full h-full object-cover" src="{{ user.profile_picture or '/static/images/default_avatar.svg' }}" />
-            </a>
-        </div>
-    </header>
+{% extends 'base.html' %}
+{% block title %}Admin hub{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+  <div><h2 class="page-title">Admin hub</h2><p class="text-muted">Team {{ team.team_number }} · members, event and assignments</p></div>
+  <a class="btn btn-secondary" href="/analytics"><span class="material-symbols-outlined">qr_code_scanner</span>Import scans</a>
+</div>
 
-    <main class="flex-1 flex flex-col max-w-[1440px] mx-auto w-full p-6 gap-8">
-        <div class="flex flex-col lg:flex-row gap-6">
-            <div class="flex-1">
-                <div class="flex items-center justify-between mb-2">
-                    <div class="flex items-center gap-3">
-                        <span class="material-symbols-outlined text-primary">group_work</span>
-                        <h1 class="text-3xl font-black tracking-tight dark:text-white uppercase">Admin Scout Management</h1>
-                    </div>
-                    <div class="flex items-center gap-2 bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 shadow-sm transition-all hover:border-primary/50">
-                        <span class="material-symbols-outlined text-sm text-slate-400">calendar_month</span>
-                        <select id="season-select" onchange="window.location.href='/admin-hub?year='+this.value" class="bg-transparent border-none focus:ring-0 text-sm font-bold text-slate-700 dark:text-slate-200 cursor-pointer pr-8 py-0.5">
-                            {% for year in seasons %}
-                            <option value="{{ year }}" {% if year == selected_year %}selected{% endif %}>Season {{ year }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                </div>
-            </div>
-        </div>
+<div class="grid gap-4 lg:grid-cols-2">
+  <!-- Active event -->
+  <section class="panel panel-pad" aria-labelledby="ev-title">
+    <h3 id="ev-title" class="font-display font-bold text-xl">Event being scouted</h3>
+    <p class="text-sm text-muted mb-3">Used for assignments, the dashboard schedule, pit scouting and the pick list.</p>
+    <div class="flex gap-2">
+      <select id="active-event" class="field" aria-label="Active event"><option>Loading…</option></select>
+      <button class="btn btn-primary" id="save-event">Save</button>
+    </div>
+    <details class="mt-3"><summary class="text-sm font-semibold text-muted cursor-pointer">Use another event key</summary>
+      <div class="flex gap-2 mt-2"><input id="custom-event" class="field" placeholder="e.g. 2026qcmo" maxlength="30"><button class="btn btn-secondary" id="save-custom">Use</button></div>
+    </details>
+    <p class="mt-3 text-sm">Current: <strong id="current-event">{{ event.name if event else 'none' }}</strong>{% if event %} <span class="text-muted">({{ event.tba_key }})</span>{% endif %}</p>
+  </section>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div class="bg-white dark:bg-[#161e2b] p-6 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-1">
-                <div class="flex justify-between items-start">
-                    <p class="text-slate-500 dark:text-slate-400 font-medium text-sm">Total Scouts</p>
-                    <span class="material-symbols-outlined text-primary bg-primary/10 p-2 rounded-lg">groups</span>
-                </div>
-                <p class="text-4xl font-bold dark:text-white">{{ stats.total_scouts }}</p>
-                <p class="text-xs font-bold text-emerald-500 flex items-center gap-1 mt-2">Team Size</p>
-            </div>
-            <div class="bg-white dark:bg-[#161e2b] p-6 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-1">
-                <div class="flex justify-between items-start">
-                    <p class="text-slate-500 dark:text-slate-400 font-medium text-sm">Active Now</p>
-                    <span class="material-symbols-outlined text-emerald-500 bg-emerald-500/10 p-2 rounded-lg">sensors</span>
-                </div>
-                <p class="text-4xl font-bold dark:text-white">{{ stats.active_now }}</p>
-                <p class="text-xs font-bold text-emerald-500 flex items-center gap-1 mt-2">In last 5 mins</p>
-            </div>
-            <div class="bg-white dark:bg-[#161e2b] p-6 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-1">
-                <div class="flex justify-between items-start">
-                    <p class="text-slate-500 dark:text-slate-400 font-medium text-sm">Pending Requests</p>
-                    <span class="material-symbols-outlined text-amber-500 bg-amber-500/10 p-2 rounded-lg">person_search</span>
-                </div>
-                <p class="text-4xl font-bold dark:text-white">{{ stats.pending_requests }}</p>
-                <p class="text-xs font-bold text-amber-500 flex items-center gap-1 mt-2">Action required</p>
-            </div>
-        </div>
+  <!-- Access code -->
+  <section class="panel panel-pad" aria-labelledby="code-title">
+    <h3 id="code-title" class="font-display font-bold text-xl">Team access code</h3>
+    <p class="text-sm text-muted mb-3">New members need it with your team number to send a join request. You still approve every request.</p>
+    <div class="flex flex-wrap items-center gap-2">
+      <code id="code" class="font-display text-3xl font-bold tracking-wider px-3 py-1 rounded-lg bg-raised border border-line">{{ team.access_code or '—' }}</code>
+      <button class="btn btn-secondary btn-sm" id="copy-code"><span class="material-symbols-outlined text-[18px]">content_copy</span>Copy</button>
+      <button class="btn btn-ghost btn-sm" id="regen-code"><span class="material-symbols-outlined text-[18px]">autorenew</span>New code</button>
+    </div>
+  </section>
+</div>
 
-        {% if stats.pending_requests > 0 %}
-        <section class="flex flex-col gap-4">
-            <div class="flex items-center justify-between">
-                <h3 class="text-xl font-bold dark:text-white flex items-center gap-2">
-                    <span class="material-symbols-outlined text-amber-500">notification_important</span> Pending Approvals
-                </h3>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                {% for teamUser in team_members %}
-                {% if teamUser.status == 'pending' %}
-                <div class="bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-800 rounded-xl p-5 hover:border-primary/50 transition-all group">
-                    <div class="flex items-center gap-3 mb-4">
-                        <div class="size-12 rounded-full overflow-hidden bg-primary/20 text-primary flex justify-center items-center font-bold text-lg">
-                            {{ teamUser.name[:2] | upper if teamUser.name else '??' }}
-                        </div>
-                        <div>
-                            <p class="font-bold text-sm dark:text-white">{{ teamUser.name or 'Unknown' }}</p>
-                            <p class="text-xs text-slate-500">{{ teamUser.email }}</p>
-                        </div>
-                    </div>
-                    <div class="flex gap-2">
-                        <button onclick="approveUser({{ teamUser.id }}, 'approve')" class="flex-1 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-colors">
-                            <span class="material-symbols-outlined text-sm">check</span> Approve
-                        </button>
-                        <button onclick="approveUser({{ teamUser.id }}, 'reject')" class="flex-1 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-red-500/10 hover:text-red-500 dark:hover:bg-red-500/10 text-slate-500 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-colors">
-                            <span class="material-symbols-outlined text-sm">close</span> Reject
-                        </button>
-                    </div>
-                </div>
-                {% endif %}
-                {% endfor %}
-            </div>
-        </section>
-        {% endif %}
+<!-- Pending requests -->
+<section id="pending-section" class="panel mt-4 hidden" aria-labelledby="pending-title">
+  <div class="panel-pad pb-2 flex items-center gap-2"><h3 id="pending-title" class="font-display font-bold text-xl">Join requests</h3><span class="chip chip-accent" id="pending-count"></span></div>
+  <ul id="pending" class="divide-line"></ul>
+</section>
 
-        <section class="bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col">
-            <div class="p-6 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h3 class="text-xl font-bold dark:text-white">Member Directory</h3>
-                    <p class="text-sm text-slate-500">Manage and edit roles for registered scouts.</p>
-                </div>
-                <div class="relative">
-                    <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">search</span>
-                    <input id="member-search-input" class="pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm w-full md:w-64 focus:ring-primary focus:border-primary" placeholder="Filter members..." type="text" />
-                </div>
-            </div>
-            <div class="overflow-x-auto custom-scrollbar">
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="bg-slate-50 dark:bg-slate-900/50">
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Member</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Role</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Binôme</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Password</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Status</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Join Date</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider text-center">Matches / Pit Scouted</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Last Active</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider text-right">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="directory-tbody" class="divide-y divide-slate-100 dark:divide-slate-800">
-                        {% for teamUser in team_members %}
-                        {% if teamUser.status == 'active' %}
-                        <tr class="member-row hover:bg-slate-50 dark:hover:bg-slate-900/40 transition-colors" data-search="{{ teamUser.name | lower }} {{ teamUser.email | lower }} {{ teamUser.role | lower }}">
-                            <td class="px-6 py-4">
-                                <div class="flex items-center gap-3">
-                                    <div class="size-8 rounded-full overflow-hidden {% if not teamUser.profile_picture %}bg-primary/20 text-primary flex justify-center items-center font-bold text-xs{% else %}bg-slate-200 dark:bg-slate-700{% endif %}">
-                                        {% if teamUser.profile_picture %}
-                                            <img class="w-full h-full object-cover" src="{{ teamUser.profile_picture }}" />
-                                        {% else %}
-                                            {{ teamUser.name[:2] | upper if teamUser.name else '??' }}
-                                        {% endif %}
-                                    </div>
-                                    <div>
-                                        <p class="text-sm font-bold dark:text-white">{{ teamUser.name or 'Unknown' }}</p>
-                                        <p class="text-xs text-slate-500">{{ teamUser.email }}</p>
-                                    </div>
-                                </div>
-                            </td>
-                            <td class="px-6 py-4">
-                                <div class="flex flex-wrap gap-1 mb-1">
-                                    {% for r in teamUser.roles %}
-                                    <span class="inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-tighter border {% if r in ['Admin', 'Captain', 'Head Scout'] %}text-primary bg-primary/10 border-primary/20{% elif 'Lead' in r %}text-amber-400 bg-amber-400/10 border-amber-400/20{% elif r == 'Pit Scout' %}text-emerald-400 bg-emerald-400/10 border-emerald-400/20{% elif r == 'Stand Scout' %}text-violet-400 bg-violet-400/10 border-violet-400/20{% elif r == 'Media' %}text-pink-400 bg-pink-400/10 border-pink-400/20{% elif r == 'TBD' %}text-slate-400 bg-slate-400/10 border-slate-400/20{% else %}text-slate-400 bg-slate-800 border-slate-700{% endif %}">{{ r }}</span>
-                                    {% endfor %}
-                                </div>
-                                <button onclick="openRoleEditor({{ teamUser.id }}, '{{ teamUser.role }}')" class="text-[10px] text-primary hover:underline font-black uppercase tracking-widest block mt-1">Edit Roles</button>
-                            </td>
-                            <td class="px-6 py-4">
-                                <select onchange="setPartner({{ teamUser.id }}, this.value)" class="text-[10px] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 font-bold text-slate-600 dark:text-slate-300 focus:ring-primary focus:border-primary">
-                                    <option value="">No Partner</option>
-                                    {% for p in team_members %}
-                                    {% if p.id != teamUser.id and p.status == 'active' %}
-                                    <option value="{{ p.id }}" {% if teamUser.partner_id == p.id %}selected{% endif %}>{{ p.name }}</option>
-                                    {% endif %}
-                                    {% endfor %}
-                                </select>
-                            </td>
-                            <td class="px-6 py-4">
-                                <span class="text-xs font-mono bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded select-all cursor-help" title="Password">{{ teamUser.password_plain or 'N/A' }}</span>
-                            </td>
-                            <td class="px-6 py-4">
-                                <div class="flex items-center gap-1.5">
-                                    <div class="size-2 rounded-full bg-emerald-500"></div>
-                                    <span class="text-xs font-medium dark:text-slate-300">Active</span>
-                                </div>
-                            </td>
-                            <td class="px-6 py-4 text-xs dark:text-slate-400 font-mono">{{ teamUser.join_date or 'N/A' }}</td>
-                            <td class="px-6 py-4 text-xs font-bold text-primary text-center">{{ teamUser.matches_scouted or 0 }} / {{ teamUser.pit_scouted or 0 }}</td>
-                            <td class="px-6 py-4 text-xs dark:text-slate-400 italic">{{ teamUser.last_active or 'Never' }}</td>
-                            <td class="px-6 py-4 text-right">
-                                <button onclick="approveUser({{ teamUser.id }}, 'reject')" class="p-1.5 text-red-500 hover:bg-red-500/10 rounded transition-colors" title="Revoke Access">
-                                    <span class="material-symbols-outlined text-lg">person_remove</span>
-                                </button>
-                            </td>
-                        </tr>
-                        {% endif %}
-                        {% else %}
-                        <tr><td colspan="5" class="p-6 text-center text-slate-500 text-sm">No members found.</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <p id="showing-text" class="text-xs text-slate-500 p-4 border-t border-slate-200 dark:border-slate-800">Showing members.</p>
-        </section>
+<!-- Members -->
+<section class="panel mt-4" aria-labelledby="mem-title">
+  <div class="panel-pad pb-3 flex flex-wrap gap-2 items-center justify-between">
+    <h3 id="mem-title" class="font-display font-bold text-xl">Members</h3>
+    <input id="mem-q" type="search" class="field sm:w-64" placeholder="Search" aria-label="Search members">
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Member</th><th>Roles</th><th>Binôme</th><th class="num">Matches / pits</th><th>Last seen</th><th class="text-right">Actions</th></tr></thead>
+      <tbody id="members"></tbody>
+    </table>
+  </div>
+</section>
 
-        <!-- Match Assignments -->
-        <section class="bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col mt-8">
-            <div class="p-6 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h3 class="text-xl font-bold dark:text-white flex items-center gap-2">
-                        <span class="material-symbols-outlined text-primary">assignment</span> Match Assignments
-                    </h3>
-                </div>
-                <div class="flex gap-2">
-                    <button id="auto-assign-btn-2026" onclick="autoAssign2026()" class="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-sm font-bold rounded-lg transition-all shadow-lg shadow-primary/20">
-                        <span class="material-symbols-outlined text-sm">group</span>
-                        <span class="hidden sm:inline">Auto-Assign {{ selected_year }} Pairs</span>
-                        <span class="sm:hidden">{{ selected_year }} Pairs</span>
-                    </button>
-                    <button id="auto-assign-btn" onclick="autoAssignAll()" class="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold rounded-lg transition-all shadow-lg shadow-emerald-500/20">
-                        <span class="material-symbols-outlined text-sm">smart_toy</span>
-                        <span>Standard Auto-Assign</span>
-                    </button>
-                </div>
-            </div>
-            <div class="p-6 bg-slate-50 dark:bg-slate-900/30 border-b border-slate-200 dark:border-slate-800">
-                <div class="flex items-center justify-between mb-4">
-                    <span class="text-xs font-bold text-slate-400 uppercase tracking-widest">Create Assignment</span>
-                    <button id="toggle-manual-mode" type="button" class="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300 hover:border-primary hover:text-primary transition-all shadow-sm">
-                        <span class="material-symbols-outlined text-sm">edit_note</span>
-                        <span id="manual-toggle-text">Manual Entry</span>
-                    </button>
-                </div>
-                
-                <form id="assignment-form" class="grid grid-cols-1 md:grid-cols-5 gap-4 items-end" onsubmit="submitAssignment(event)">
-                    <div>
-                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Scout</label>
-                        <select id="assign-scout" class="w-full bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary font-medium" required>
-                            <option value="">Select Scouter(s)...</option>
-                            {% for opt in stand_scouter_options %}
-                            <option value="{{ opt.ids }}">{{ opt.name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div id="match-col">
-                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Match</label>
-                        <select id="assign-match" onchange="matchSelected(this.value)" class="w-full bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary font-medium" required>
-                            <option value="">Select Match...</option>
-                            {% for match in event_matches %}
-                            <option value="{{ match.key }}">{{ match.comp_level | upper }} {{ match.match_number }}</option>
-                            {% endfor %}
-                        </select>
-                        <div id="manual-match-fields" class="hidden flex gap-2">
-                            <select id="manual-match-type" class="w-1/2 bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-sm focus:ring-primary focus:border-primary font-medium">
-                                <option value="qm">Quals</option>
-                                <option value="sf">Semis</option>
-                                <option value="f">Finals</option>
-                                <option value="pr">Practice</option>
-                            </select>
-                            <input id="manual-match-num" type="number" placeholder="#" class="w-1/2 bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-sm focus:ring-primary focus:border-primary font-medium">
-                        </div>
-                    </div>
-                    <div id="team-col">
-                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Team Key</label>
-                        <select id="assign-team" onchange="teamSelected(this)" class="w-full bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary font-medium" required disabled>
-                            <option value="">Select Team...</option>
-                        </select>
-                        <input id="manual-team-num" type="number" placeholder="Team #" class="hidden w-full bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary font-medium">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Alliance</label>
-                        <select id="assign-alliance" class="w-full bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary font-medium" required>
-                            <option value="Red">Red</option>
-                            <option value="Blue">Blue</option>
-                        </select>
-                    </div>
-                    <div>
-                        <button type="submit" id="submit-assign-btn" class="w-full bg-primary hover:bg-primary/90 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition-colors">
-                            <span class="material-symbols-outlined text-sm">add</span> Assign
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </section>
+<!-- Assignments -->
+<section class="panel mt-4" aria-labelledby="as-title">
+  <div class="panel-pad grid gap-3">
+    <div class="flex flex-wrap gap-2 items-center justify-between">
+      <h3 id="as-title" class="font-display font-bold text-xl">Assignments</h3>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-primary" data-auto="/api/admin/auto-assign?limit=6"><span class="material-symbols-outlined">bolt</span>Next 6 matches</button>
+        <button class="btn btn-secondary" data-auto="/api/admin/auto-assign-pit"><span class="material-symbols-outlined">build</span>All pits</button>
+        <button class="btn btn-secondary" data-auto="/api/admin/auto-assign-event" data-confirm="Replace every assignment for this event with a fresh rotation?"><span class="material-symbols-outlined">autorenew</span>Rebuild whole event</button>
+        <button class="btn btn-ghost" data-open="manual-modal"><span class="material-symbols-outlined">add</span>Manual</button>
+        <button class="btn btn-danger" id="revoke-all"><span class="material-symbols-outlined">delete_sweep</span><span class="hidden sm:inline">Revoke all</span></button>
+      </div>
+    </div>
+    <p class="text-sm text-muted">Scouts with the Stand Scout role get matches, Pit Scouts get pits. Binômes are assigned together, our own team is skipped, and work is balanced across scouts.</p>
+    <div class="seg max-w-xs" role="radiogroup" aria-label="Assignment type">
+      <input type="radio" name="as-type" id="as-match" value="Match" checked><label for="as-match">Matches</label>
+      <input type="radio" name="as-type" id="as-pit" value="Pit"><label for="as-pit">Pits</label>
+    </div>
+  </div>
+  <div class="table-wrap max-h-[520px] overflow-y-auto scrollbar-thin">
+    <table class="data-table"><thead><tr><th>What</th><th>Team</th><th>Scouts</th><th class="text-right"></th></tr></thead><tbody id="assignments"></tbody></table>
+  </div>
+</section>
 
-        <!-- Pit Assignments Section -->
-        <section class="bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col mt-8">
-            <div class="p-6 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h3 class="text-xl font-bold dark:text-white flex items-center gap-2">
-                        <span class="material-symbols-outlined text-primary">engineering</span> Pit Assignments
-                    </h3>
-                </div>
-                <button id="auto-assign-pit-btn" onclick="autoAssignPit()" class="px-4 py-2 bg-gradient-to-r from-primary to-indigo-600 hover:opacity-90 text-white text-sm font-bold rounded-lg shadow-lg flex items-center gap-2">
-                    <span class="material-symbols-outlined text-sm">auto_awesome</span> Auto-Assign All
-                </button>
-            </div>
-            <div class="p-6 bg-slate-50 dark:bg-slate-900/30 border-b border-slate-200 dark:border-slate-800">
-                <form id="pit-assignment-form" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end" onsubmit="submitPitAssignment(event)">
-                    <div>
-                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Scout</label>
-                        <select id="assign-pit-scout" class="w-full bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary font-medium" required>
-                            <option value="">Select Scouter(s)...</option>
-                            {% for opt in pit_scouter_options %}
-                            <option value="{{ opt.ids }}">{{ opt.name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="md:col-span-2">
-                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Team Number</label>
-                        <input id="assign-pit-team" type="number" class="w-full bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary font-medium" placeholder="e.g. 254" required />
-                    </div>
-                    <div>
-                        <button type="submit" id="pit-assign-btn" class="w-full bg-primary hover:bg-primary/90 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2">
-                            <span class="material-symbols-outlined text-sm">add</span> Assign Pit
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </section>
+<!-- Role editor -->
+<div id="role-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="role-title">
+  <form id="role-form" class="modal grid gap-3">
+    <h3 id="role-title" class="font-display font-bold text-2xl">Roles</h3>
+    <div id="role-boxes" class="grid grid-cols-2 gap-2"></div>
+    <p class="text-sm text-muted">Admin, Captain, Head Scout and any “Lead” role can manage the team.</p>
+    <div class="flex justify-end gap-2"><button type="button" class="btn btn-ghost" data-close="role-modal">Cancel</button><button class="btn btn-primary" id="role-submit">Save roles</button></div>
+  </form>
+</div>
 
-        <!-- Match Schedule Grid -->
-        <section class="bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col mt-8">
-            <div class="p-6 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h3 class="text-xl font-bold dark:text-white flex items-center gap-2">
-                        <span class="material-symbols-outlined text-primary">calendar_month</span> Match Schedule
-                    </h3>
-                </div>
-            </div>
-            <div id="match-grid-container" class="p-4 overflow-x-auto custom-scrollbar">
-                {% if event_matches %}
-                <div class="space-y-3">
-                    {% for match in event_matches %}
-                    <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                        <div class="bg-slate-50 dark:bg-slate-900/50 px-4 py-2 flex items-center gap-2 border-b border-slate-200 dark:border-slate-800">
-                            <span class="material-symbols-outlined text-sm text-primary">sports_score</span>
-                            <span class="text-sm font-bold dark:text-white">{{ match.comp_level | upper }} {{ match.match_number }}</span>
-                            <span class="text-xs text-slate-400 ml-auto">{{ match.key }}</span>
-                        </div>
-                        <div class="grid grid-cols-2 divide-x divide-slate-200 dark:divide-slate-800">
-                            <div class="p-3">
-                                <div class="text-[10px] uppercase font-black text-red-500 tracking-wider mb-2 flex items-center gap-1">
-                                    <span class="w-2 h-2 rounded-full bg-red-500 inline-block"></span> Red Alliance
-                                </div>
-                                <div class="grid grid-cols-3 gap-2">
-                                    {% for tk in match.alliances.red.team_keys %}
-                                    {% set matching_assignments = assignment_map.get(match.key ~ '__' ~ tk) %}
-                                    {% if matching_assignments %}
-                                    <div class="flex flex-col items-center gap-1 p-2 rounded-lg bg-red-500/10 border border-red-500/20 group relative">
-                                        <span class="text-xs font-bold text-red-500">{{ tk | replace('frc', '') }}</span>
-                                        <div class="flex -space-x-2">
-                                            {% for assignment in matching_assignments %}
-                                            {% set u = user_map.get(assignment.user_id) %}
-                                            <div class="size-8 rounded-full border-2 border-white dark:border-[#161e2b] bg-red-500 text-white flex items-center justify-center text-[10px] font-bold" title="{{ u.name if u else 'Unknown' }}">
-                                                {{ u.name[:2] | upper if u and u.name else '??' }}
-                                            </div>
-                                            {% endfor %}
-                                        </div>
-                                        <div class="text-[8px] text-red-400 font-medium truncate max-w-full text-center">
-                                            {% for assignment in matching_assignments %}
-                                            {% set u = user_map.get(assignment.user_id) %}
-                                            {{ u.name if u else '??' }}{% if not loop.last %} & {% endif %}
-                                            {% endfor %}
-                                        </div>
-                                        <button onclick="revokeAssignment({{ matching_assignments[0].id }})" class="absolute -top-2 -right-2 size-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg">
-                                            <span class="material-symbols-outlined text-[10px]">close</span>
-                                        </button>
-                                    </div>
-                                    {% else %}
-                                    <div class="flex flex-col items-center gap-1 p-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-primary/50 transition-colors group">
-                                        <span class="text-xs font-bold dark:text-white">{{ tk | replace('frc', '') }}</span>
-                                        <button onclick="quickAssign('{{ match.key }}', '{{ tk }}', 'Red')" class="size-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center group-hover:bg-primary/20 transition-colors cursor-pointer">
-                                            <span class="material-symbols-outlined text-sm text-slate-400 group-hover:text-primary transition-colors">person_add</span>
-                                        </button>
-                                        <span class="text-[10px] text-slate-400 font-medium whitespace-nowrap">Assign</span>
-                                    </div>
-                                    {% endif %}
-                                    {% endfor %}
-                                </div>
-                            </div>
-                            <div class="p-3">
-                                <div class="text-[10px] uppercase font-black text-blue-500 tracking-wider mb-2 flex items-center gap-1">
-                                    <span class="w-2 h-2 rounded-full bg-blue-500 inline-block"></span> Blue Alliance
-                                </div>
-                                <div class="grid grid-cols-3 gap-2">
-                                    {% for tk in match.alliances.blue.team_keys %}
-                                    {% set matching_assignments = assignment_map.get(match.key ~ '__' ~ tk) %}
-                                    {% if matching_assignments %}
-                                    <div class="flex flex-col items-center gap-1 p-2 rounded-lg bg-blue-500/10 border border-blue-500/20 group relative">
-                                        <span class="text-xs font-bold text-blue-500">{{ tk | replace('frc', '') }}</span>
-                                        <div class="flex -space-x-2">
-                                            {% for assignment in matching_assignments %}
-                                            {% set u = user_map.get(assignment.user_id) %}
-                                            <div class="size-8 rounded-full border-2 border-white dark:border-[#161e2b] bg-blue-500 text-white flex items-center justify-center text-[10px] font-bold" title="{{ u.name if u else 'Unknown' }}">
-                                                {{ u.name[:2] | upper if u and u.name else '??' }}
-                                            </div>
-                                            {% endfor %}
-                                        </div>
-                                        <div class="text-[8px] text-blue-400 font-medium truncate max-w-full text-center">
-                                            {% for assignment in matching_assignments %}
-                                            {% set u = user_map.get(assignment.user_id) %}
-                                            {{ u.name if u else '??' }}{% if not loop.last %} & {% endif %}
-                                            {% endfor %}
-                                        </div>
-                                        <button onclick="revokeAssignment({{ matching_assignments[0].id }})" class="absolute -top-2 -right-2 size-5 bg-blue-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg">
-                                            <span class="material-symbols-outlined text-[10px]">close</span>
-                                        </button>
-                                    </div>
-                                    {% else %}
-                                    <div class="flex flex-col items-center gap-1 p-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-primary/50 transition-colors group">
-                                        <span class="text-xs font-bold dark:text-white">{{ tk | replace('frc', '') }}</span>
-                                        <button onclick="quickAssign('{{ match.key }}', '{{ tk }}', 'Blue')" class="size-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center group-hover:bg-primary/20 transition-colors cursor-pointer">
-                                            <span class="material-symbols-outlined text-sm text-slate-400 group-hover:text-primary transition-colors">person_add</span>
-                                        </button>
-                                        <span class="text-[10px] text-slate-400 font-medium whitespace-nowrap">Assign</span>
-                                    </div>
-                                    {% endif %}
-                                    {% endfor %}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <div class="flex flex-col items-center justify-center py-12 text-slate-400">
-                    <span class="material-symbols-outlined text-4xl mb-4 opacity-50">block</span>
-                    <p>No upcoming matches found for the {{ selected_year }} season.</p>
-                </div>
-                {% endif %}
-            </div>
-        </section>
+<!-- Reset link -->
+<div id="reset-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reset-title">
+  <div class="modal grid gap-3">
+    <h3 id="reset-title" class="font-display font-bold text-2xl">Password reset link</h3>
+    <p class="text-muted">Send this link privately to <strong id="reset-name"></strong>. It works once and expires in 24 hours.</p>
+    <input id="reset-url" class="field text-sm" readonly>
+    <div class="flex justify-end gap-2"><button class="btn btn-secondary" id="copy-reset"><span class="material-symbols-outlined">content_copy</span>Copy</button><button class="btn btn-primary" data-close="reset-modal">Done</button></div>
+  </div>
+</div>
 
-        <!-- Active Assignments Table -->
-        <section class="bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col mt-8">
-            <div class="p-6 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h3 class="text-xl font-bold dark:text-white flex items-center gap-2">
-                        <span class="material-symbols-outlined text-primary">checklist</span> Active Assignments
-                    </h3>
-                </div>
-                <button onclick="revokeAllAssignments()" class="px-4 py-2 bg-red-500 hover:bg-red-600 text-white text-sm font-bold rounded-lg shadow-lg flex items-center gap-2">
-                    <span class="material-symbols-outlined text-sm">delete_sweep</span> Revoke All
-                </button>
-            </div>
-            <div class="overflow-x-auto custom-scrollbar">
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="bg-slate-50 dark:bg-slate-900/50">
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Scout</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Match</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Team</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider">Alliance</th>
-                            <th class="px-6 py-4 text-[10px] uppercase font-black text-slate-500 tracking-wider text-right">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-                        {% for group in grouped_assignments %}
-                        <tr class="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition-colors">
-                            <td class="px-6 py-4">
-                                <div class="flex flex-col">
-                                    {% for name in group.scouts %}
-                                    <span class="text-sm font-bold dark:text-white">{{ name }}</span>
-                                    {% endfor %}
-                                    {% if group.scouts | length > 1 %}
-                                    <span class="text-[10px] text-primary font-black uppercase tracking-tighter">Binôme</span>
-                                    {% endif %}
-                                </div>
-                            </td>
-                            <td class="px-6 py-4 text-sm font-medium dark:text-slate-300">
-                                {% if group.assignment_type == "Match" %} {{ group.match_key }} {% else %} <span class="text-slate-500 italic">Pit</span> {% endif %}
-                            </td>
-                            <td class="px-6 py-4 text-sm font-bold dark:text-white">{{ group.team_key }}</td>
-                            <td class="px-6 py-4">
-                                {% if group.alliance_color == "Red" %}
-                                <span class="px-2 py-1 rounded text-xs font-bold bg-red-500/10 text-red-500">Red</span>
-                                {% elif group.alliance_color == "Blue" %}
-                                <span class="px-2 py-1 rounded text-xs font-bold bg-blue-500/10 text-blue-500">Blue</span>
-                                {% else %}
-                                <span class="px-2 py-1 rounded text-xs font-bold bg-slate-500/10 text-slate-500">N/A</span>
-                                {% endif %}
-                            </td>
-                            <td class="px-6 py-4 text-right">
-                                <button onclick="revokeAssignment({{ group.ids | tojson }})" class="p-1 px-3 text-red-500 hover:bg-red-500/10 rounded-lg transition-colors text-xs font-bold">Revoke</button>
-                            </td>
-                        </tr>
-                        {% else %}
-                        <tr><td colspan="5" class="px-6 py-8 text-center text-slate-500 text-sm">No active assignments found.</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </section>
-    </main>
+<!-- Manual assignment -->
+<div id="manual-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="manual-title">
+  <form id="manual-form" class="modal grid gap-3">
+    <h3 id="manual-title" class="font-display font-bold text-2xl">Manual assignment</h3>
+    <div class="seg" role="radiogroup" aria-label="Type">
+      <input type="radio" name="m-type" id="m-match" value="Match" checked><label for="m-match">Match</label>
+      <input type="radio" name="m-type" id="m-pit" value="Pit"><label for="m-pit">Pit</label>
+    </div>
+    <div id="m-match-fields" class="grid gap-3">
+      <div><label class="label" for="m-match-sel">Match</label><select id="m-match-sel" class="field"></select></div>
+      <div><label class="label" for="m-slot">Robot</label><select id="m-slot" class="field"></select></div>
+    </div>
+    <div id="m-pit-fields" class="hidden"><label class="label" for="m-team">Team number</label><input id="m-team" class="field" inputmode="numeric" placeholder="254"></div>
+    <div><label class="label" for="m-scout">Scout or binôme</label><select id="m-scout" class="field"></select></div>
+    <div class="flex justify-end gap-2"><button type="button" class="btn btn-ghost" data-close="manual-modal">Cancel</button><button class="btn btn-primary">Assign</button></div>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const ME = {{ current_user.id|tojson }};
+const YEAR = {{ selected_year|tojson }};
+const ROLES = ['Admin', 'Captain', 'Head Scout', 'Strategy Lead', 'Stand Scout', 'Pit Scout', 'Drive Team', 'Media'];
+let members = {{ members|tojson }};
+let assignments = [];
+let roleFor = null;
+const byId = () => Object.fromEntries(members.map((m) => [m.id, m]));
+const ago = (iso) => {
+  if (!iso) return 'Never';
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 120) return 'Now';
+  if (s < 3600) return Math.round(s / 60) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  return Math.round(s / 86400) + ' d ago';
+};
+const roleChips = (roles) => roles.map((r) => `<span class="chip ${['Admin', 'Captain', 'Head Scout'].includes(r) || r.includes('Lead') ? 'chip-accent' : ''}">${esc(r)}</span>`).join(' ');
 
-    <footer class="mt-auto p-6 text-center border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161e2b]">
-        <p class="text-xs text-slate-500 flex items-center justify-center gap-1">
-            <span class="material-symbols-outlined text-sm">precision_manufacturing</span>
-            © Nayl Lahlou, Team 6622 FRC-Scouting-App • v{{ version }}
-        </p>
-    </footer>
+function renderMembers() {
+  const q = document.getElementById('mem-q').value.trim().toLowerCase();
+  const pend = members.filter((m) => m.status === 'pending');
+  document.getElementById('pending-section').classList.toggle('hidden', !pend.length);
+  document.getElementById('pending-count').textContent = pend.length;
+  document.getElementById('pending').innerHTML = pend.map((m) => `
+    <li class="px-4 py-3 flex flex-wrap items-center gap-3">
+      <div class="flex-1 min-w-[180px]"><p class="font-bold">${esc(m.name)}</p><p class="text-sm text-muted">${esc(m.email)}</p></div>
+      <select class="field !w-auto" data-pending-role="${m.id}" aria-label="Role for ${esc(m.name)}">${['Stand Scout', 'Pit Scout', 'Drive Team', 'Media', 'Strategy Lead'].map((r) => `<option>${r}</option>`).join('')}</select>
+      <button class="btn btn-primary btn-sm" data-approve="${m.id}">Approve</button>
+      <button class="btn btn-danger btn-sm" data-reject="${m.id}">Decline</button>
+    </li>`).join('');
 
-    <script id="event-matches-data" type="application/json">
-        {{ event_matches | tojson | safe }}
-    </script>
-    
-    <script>
-        let manualMode = false;
-        
-        document.addEventListener('DOMContentLoaded', () => {
-            const toggleManualBtn = document.getElementById('toggle-manual-mode');
-            const manualToggleText = document.getElementById('manual-toggle-text');
-            const assignMatchSelect = document.getElementById('assign-match');
-            const manualMatchFields = document.getElementById('manual-match-fields');
-            const assignTeamSelect = document.getElementById('assign-team');
-            const manualTeamInput = document.getElementById('manual-team-num');
-            
-            if (toggleManualBtn) {
-                toggleManualBtn.addEventListener('click', () => {
-                    manualMode = !manualMode;
-                    
-                    if (manualMode) {
-                        assignMatchSelect.classList.add('hidden');
-                        assignMatchSelect.required = false;
-                        manualMatchFields.classList.remove('hidden');
-                        
-                        assignTeamSelect.classList.add('hidden');
-                        assignTeamSelect.required = false;
-                        manualTeamInput.classList.remove('hidden');
-                        manualTeamInput.required = true;
-                        
-                        manualToggleText.textContent = 'Auto Selection';
-                        toggleManualBtn.classList.add('bg-primary/10', 'border-primary', 'text-primary');
-                    } else {
-                        assignMatchSelect.classList.remove('hidden');
-                        assignMatchSelect.required = true;
-                        manualMatchFields.classList.add('hidden');
-                        
-                        assignTeamSelect.classList.remove('hidden');
-                        assignTeamSelect.required = true;
-                        manualTeamInput.classList.add('hidden');
-                        manualTeamInput.required = false;
-                        
-                        manualToggleText.textContent = 'Manual Entry';
-                        toggleManualBtn.classList.remove('bg-primary/10', 'border-primary', 'text-primary');
-                    }
-                });
-            }
+  const active = members.filter((m) => m.status === 'active' && (!q || (m.name + ' ' + m.email + ' ' + m.role).toLowerCase().includes(q)));
+  const opts = (m) => '<option value="">None</option>' + members.filter((p) => p.status === 'active' && p.id !== m.id)
+    .map((p) => `<option value="${p.id}" ${m.partner_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  document.getElementById('members').innerHTML = active.map((m) => `
+    <tr>
+      <td><p class="font-bold whitespace-nowrap">${esc(m.name)}${m.id === ME ? ' <span class="text-muted font-normal">(you)</span>' : ''}</p><p class="text-sm text-muted">${esc(m.email)}</p></td>
+      <td><div class="flex flex-wrap gap-1 min-w-[160px]">${roleChips(m.roles)}<button class="text-sm font-semibold text-accent-ink hover:underline" data-roles="${m.id}">Edit</button></div></td>
+      <td><select class="field !min-h-[36px] !py-1 !text-sm min-w-[140px]" data-partner="${m.id}" aria-label="Binôme of ${esc(m.name)}">${opts(m)}</select></td>
+      <td class="num font-bold">${m.matches_scouted} / ${m.pit_scouted}</td>
+      <td class="text-muted whitespace-nowrap">${ago(m.last_active)}</td>
+      <td class="text-right whitespace-nowrap">
+        <button class="btn btn-ghost btn-sm btn-icon" data-reset="${m.id}" title="Create password reset link"><span class="material-symbols-outlined">lock_reset</span></button>
+        ${m.id !== ME ? `<button class="btn btn-ghost btn-sm btn-icon text-red" data-remove="${m.id}" title="Remove from team"><span class="material-symbols-outlined">person_remove</span></button>` : ''}
+      </td>
+    </tr>`).join('') || '<tr><td colspan="6" class="empty">No member found.</td></tr>';
+}
 
-            const memberSearchInput = document.getElementById('member-search-input');
-            if (memberSearchInput) {
-                memberSearchInput.addEventListener('input', (e) => {
-                    const term = e.target.value.toLowerCase();
-                    const rows = document.querySelectorAll('.member-row');
-                    rows.forEach(r => {
-                        const searchData = r.getAttribute('data-search') || '';
-                        r.style.display = searchData.includes(term) ? '' : 'none';
-                    });
-                });
-            }
-        });
+async function refreshMembers() { members = await api('/api/admin/members'); renderMembers(); renderScoutOptions(); }
 
-        window.approveUser = async (userId, action) => {
-            try {
-                await fetch(`/api/admin/approve/${userId}`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ action }) });
-                window.location.reload();
-            } catch(e) { console.error(e); }
-        };
+document.getElementById('mem-q').addEventListener('input', renderMembers);
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  try {
+    if (t.dataset.approve) {
+      const role = document.querySelector(`[data-pending-role="${t.dataset.approve}"]`).value;
+      await api(`/api/admin/approve/${t.dataset.approve}`, 'POST', { action: 'approve', roles: [role] });
+      toast('Member approved', 'success'); await refreshMembers();
+    } else if (t.dataset.reject) {
+      if (!confirm('Decline this request?')) return;
+      await api(`/api/admin/approve/${t.dataset.reject}`, 'POST', { action: 'reject' }); await refreshMembers();
+    } else if (t.dataset.remove) {
+      const m = byId()[t.dataset.remove];
+      if (!confirm(`Remove ${m.name} from the team? Their scouting data is kept.`)) return;
+      await api(`/api/admin/approve/${m.id}`, 'POST', { action: 'remove' }); toast(m.name + ' removed'); await refreshMembers();
+    } else if (t.dataset.reset) {
+      const m = byId()[t.dataset.reset];
+      const d = await api(`/api/admin/users/${m.id}/reset-link`, 'POST');
+      document.getElementById('reset-name').textContent = m.name;
+      document.getElementById('reset-url').value = d.reset_url;
+      openModal('reset-modal');
+    } else if (t.dataset.roles) {
+      roleFor = byId()[t.dataset.roles];
+      document.getElementById('role-title').textContent = 'Roles of ' + roleFor.name;
+      document.getElementById('role-boxes').innerHTML = ROLES.map((r) => `<label class="flex items-center gap-2 p-2 rounded-lg bg-raised border border-line"><input type="checkbox" class="check" value="${r}" ${roleFor.roles.includes(r) ? 'checked' : ''}> ${r}</label>`).join('');
+      openModal('role-modal');
+    } else if (t.dataset.auto) {
+      if (t.dataset.confirm && !confirm(t.dataset.confirm)) return;
+      t.disabled = true;
+      try { const d = await api(t.dataset.auto, 'POST'); toast(d.message, 'success'); await loadAssignments(); }
+      finally { t.disabled = false; }
+    } else if (t.dataset.revoke) {
+      for (const id of t.dataset.revoke.split(',')) await api(`/api/admin/assignments/${id}`, 'DELETE');
+      await loadAssignments();
+    }
+  } catch (err) { toast(err.message, 'error'); }
+});
 
-        window.changeRole = async (userId, role) => {
-            try {
-                await fetch(`/api/admin/role/${userId}`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ role }) });
-                window.location.reload();
-            } catch(e) { console.error(e); }
-        };
+document.addEventListener('change', async (e) => {
+  const s = e.target.closest('select[data-partner]');
+  if (!s) return;
+  try { await api(`/api/admin/users/${s.dataset.partner}/partner`, 'POST', { partner_id: s.value || null }); toast('Binôme updated', 'success'); await refreshMembers(); }
+  catch (err) { toast(err.message, 'error'); }
+});
 
-        const ALL_ROLES = ['Admin', 'Captain', 'Head Scout', 'Strategy Lead', 'Dev Lead', 'Construction Lead', 'Media', 'Pit Scout', 'Stand Scout', 'TBD'];
-        
-        window.openRoleEditor = (userId, currentRolesStr) => {
-            const currentRoles = currentRolesStr.split(',').map(r => r.trim()).filter(Boolean);
-            const overlay = document.createElement('div');
-            overlay.className = 'fixed inset-0 bg-black/70 backdrop-blur-sm z-[999] flex items-center justify-center';
-            overlay.id = 'role-editor-overlay';
-            overlay.onclick = (e) => { if(e.target === overlay) overlay.remove(); };
-            
-            let checkboxes = ALL_ROLES.map(role => {
-                const checked = currentRoles.includes(role) ? 'checked' : '';
-                const colorClass = ['Admin','Captain','Head Scout'].includes(role) ? 'accent-blue-500' : 
-                                   role.includes('Lead') ? 'accent-amber-400' : 
-                                   role === 'Pit Scout' ? 'accent-emerald-400' :
-                                   role === 'Stand Scout' ? 'accent-violet-400' :
-                                   role === 'Media' ? 'accent-pink-400' : 'accent-slate-400';
-                return `<label class="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-800/50 cursor-pointer transition-colors">
-                    <input type="checkbox" name="role" value="${role}" ${checked} class="rounded ${colorClass} w-4 h-4" />
-                    <span class="text-sm font-medium text-slate-200">${role}</span>
-                </label>`;
-            }).join('');
-            
-            overlay.innerHTML = `
-                <div class="bg-[#161e2b] border border-slate-700 rounded-2xl p-6 w-96 shadow-2xl max-h-[90vh] overflow-auto">
-                    <h3 class="text-lg font-bold text-white mb-1 flex items-center gap-2">
-                        <span class="material-symbols-outlined text-primary">badge</span> Edit Roles
-                    </h3>
-                    <p class="text-xs text-slate-500 mb-4">Select all that apply. Changes save automatically.</p>
-                    <div class="space-y-1 mb-6">${checkboxes}</div>
-                    <div class="flex gap-3">
-                        <button onclick="saveRoles(${userId})" class="flex-1 bg-primary hover:bg-primary/90 text-white font-bold py-2 px-4 rounded-lg text-sm transition-colors">Save Roles</button>
-                        <button onclick="document.getElementById('role-editor-overlay').remove()" class="px-4 py-2 bg-slate-800 text-slate-400 hover:text-white font-bold rounded-lg text-sm transition-colors">Cancel</button>
-                    </div>
-                </div>`;
-            document.body.appendChild(overlay);
-        };
-        
-        window.saveRoles = async (userId) => {
-            const overlay = document.getElementById('role-editor-overlay');
-            const checked = [...overlay.querySelectorAll('input[name="role"]:checked')].map(cb => cb.value);
-            const roleString = checked.join(', ') || 'pending';
-            await changeRole(userId, roleString);
-        };
+document.getElementById('role-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const roles = [...document.querySelectorAll('#role-boxes input:checked')].map((i) => i.value);
+  try { await api(`/api/admin/role/${roleFor.id}`, 'POST', { roles }); closeModal('role-modal'); toast('Roles saved', 'success'); await refreshMembers(); }
+  catch (err) { toast(err.message, 'error'); }
+});
+document.getElementById('copy-reset').addEventListener('click', () => { navigator.clipboard.writeText(document.getElementById('reset-url').value); toast('Link copied'); });
 
-        let allMatches = [];
-        try { allMatches = JSON.parse(document.getElementById('event-matches-data').textContent || '[]'); } catch(e) {}
+// Team settings
+document.getElementById('copy-code').addEventListener('click', () => { navigator.clipboard.writeText(document.getElementById('code').textContent.trim()); toast('Code copied'); });
+document.getElementById('regen-code').addEventListener('click', async () => {
+  if (!confirm('Create a new access code? The old one stops working immediately.')) return;
+  try { const d = await api('/api/admin/team', 'PUT', { regenerate_code: true }); document.getElementById('code').textContent = d.access_code; toast('New code created', 'success'); }
+  catch (err) { toast(err.message, 'error'); }
+});
+async function setEvent(key) {
+  try { await api('/api/admin/team', 'PUT', { active_event_key: key }); toast('Active event saved', 'success'); setTimeout(() => location.reload(), 500); }
+  catch (err) { toast(err.message, 'error'); }
+}
+document.getElementById('save-event').addEventListener('click', () => setEvent(document.getElementById('active-event').value));
+document.getElementById('save-custom').addEventListener('click', () => setEvent(document.getElementById('custom-event').value.trim()));
+(async () => {
+  const sel = document.getElementById('active-event');
+  try {
+    const [evs, team] = await Promise.all([api('/api/admin/team-events?year=' + YEAR), api('/api/admin/team')]);
+    sel.innerHTML = '<option value="">Automatic (current or next event)</option>' + evs.map((e) => `<option value="${esc(e.key)}" ${team.active_event_key === e.key ? 'selected' : ''}>${esc(e.name)} (${esc(e.start_date || '')})</option>`).join('');
+    if (team.active_event_key && !evs.some((e) => e.key === team.active_event_key)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(team.active_event_key)}" selected>${esc(team.active_event_key)}</option>`);
+  } catch (err) { sel.innerHTML = '<option value="">Could not load events</option>'; }
+})();
 
-        window.matchSelected = (matchKey) => {
-            const assignTeamSelect = document.getElementById('assign-team');
-            assignTeamSelect.innerHTML = '<option value="">Select Team...</option>';
-            if (!matchKey) { assignTeamSelect.disabled = true; return; }
-            
-            const matchData = allMatches.find(m => m.key === matchKey);
-            const MY_TEAM_KEY = '{{ my_team_key }}';
-            if (matchData && matchData.alliances) {
-                assignTeamSelect.disabled = false;
-                if (matchData.alliances.red?.team_keys) {
-                    const group = document.createElement('optgroup'); group.label = "Red Alliance";
-                    matchData.alliances.red.team_keys.forEach(tk => {
-                        if (tk === MY_TEAM_KEY) return; // Hide own team
-                        const opt = document.createElement('option'); opt.value = tk; opt.textContent = tk; opt.dataset.alliance = 'Red'; group.appendChild(opt);
-                    });
-                    assignTeamSelect.appendChild(group);
-                }
-                if (matchData.alliances.blue?.team_keys) {
-                    const group = document.createElement('optgroup'); group.label = "Blue Alliance";
-                    matchData.alliances.blue.team_keys.forEach(tk => {
-                        if (tk === MY_TEAM_KEY) return; // Hide own team
-                        const opt = document.createElement('option'); opt.value = tk; opt.textContent = tk; opt.dataset.alliance = 'Blue'; group.appendChild(opt);
-                    });
-                    assignTeamSelect.appendChild(group);
-                }
-            }
-        };
+// Assignments
+async function loadAssignments() {
+  try { assignments = await api('/api/admin/assignments'); } catch (err) { toast(err.message, 'error'); }
+  renderAssignments();
+}
+function renderAssignments() {
+  const type = document.querySelector('input[name=as-type]:checked').value;
+  const groups = {};
+  assignments.filter((a) => a.assignment_type === type).forEach((a) => {
+    const k = a.match_key + '|' + a.team_key;
+    (groups[k] = groups[k] || { ...a, scouts: [], ids: [] });
+    groups[k].scouts.push(a.user_name || '?'); groups[k].ids.push(a.id);
+  });
+  const rows = Object.values(groups);
+  document.getElementById('assignments').innerHTML = rows.map((g) => `
+    <tr><td class="font-bold">${g.assignment_type === 'Match' ? esc(g.match_label) : 'Pit'}</td>
+      <td><span class="bumper ${g.alliance_color === 'Red' ? 'bumper-red' : g.alliance_color === 'Blue' ? 'bumper-blue' : ''}">${esc(g.team_number)}</span></td>
+      <td>${g.scouts.map(esc).join(' & ')}</td>
+      <td class="text-right"><button class="btn btn-ghost btn-sm btn-icon text-red" data-revoke="${g.ids.join(',')}" title="Remove"><span class="material-symbols-outlined">close</span></button></td></tr>`).join('')
+    || `<tr><td colspan="4" class="empty">No pending ${type === 'Match' ? 'match' : 'pit'} assignment.</td></tr>`;
+}
+document.querySelectorAll('input[name=as-type]').forEach((r) => r.addEventListener('change', renderAssignments));
+document.getElementById('revoke-all').addEventListener('click', async () => {
+  const type = document.querySelector('input[name=as-type]:checked').value;
+  if (!confirm(`Revoke every pending ${type.toLowerCase()} assignment?`)) return;
+  try { const d = await api('/api/admin/assignments/all?type=' + type, 'DELETE'); toast(d.message); loadAssignments(); } catch (err) { toast(err.message, 'error'); }
+});
 
-        window.setPartner = async (userId, partnerId) => {
-            try {
-                const res = await fetch(`/api/admin/users/${userId}/partner`, {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ partner_id: partnerId || null })
-                });
-                if (res.ok) window.location.reload();
-            } catch(e) { console.error(e); }
-        };
+// Manual assignment
+let eventMatches = [];
+function renderScoutOptions() {
+  const act = members.filter((m) => m.status === 'active');
+  const seen = new Set(); const opts = [];
+  act.forEach((m) => {
+    if (seen.has(m.id)) return;
+    const p = m.partner_id && act.find((x) => x.id === m.partner_id);
+    if (p && !seen.has(p.id)) { opts.push([`${m.id},${p.id}`, `${m.name} & ${p.name}`]); seen.add(p.id); }
+    else opts.push([String(m.id), m.name]);
+    seen.add(m.id);
+  });
+  document.getElementById('m-scout').innerHTML = opts.map((o) => `<option value="${o[0]}">${esc(o[1])}</option>`).join('');
+}
+function renderSlots() {
+  const m = eventMatches.find((x) => x.key === document.getElementById('m-match-sel').value);
+  const slots = m ? ['red', 'blue'].flatMap((c) => m.alliances[c].team_keys.map((k) => [k, c])) : [];
+  document.getElementById('m-slot').innerHTML = slots.map(([k, c]) => `<option value="${k}|${c}">${c === 'red' ? 'Red' : 'Blue'} · ${k.slice(3)}</option>`).join('');
+}
+document.querySelectorAll('input[name=m-type]').forEach((r) => r.addEventListener('change', () => {
+  const pit = document.getElementById('m-pit').checked;
+  document.getElementById('m-match-fields').classList.toggle('hidden', pit);
+  document.getElementById('m-pit-fields').classList.toggle('hidden', !pit);
+}));
+document.getElementById('m-match-sel').addEventListener('change', renderSlots);
+document.querySelector('[data-open="manual-modal"]').addEventListener('click', async () => {
+  if (eventMatches.length) return;
+  try {
+    const d = await api('/api/event/matches');
+    eventMatches = d.matches;
+    document.getElementById('m-match-sel').innerHTML = eventMatches.map((m) => `<option value="${esc(m.key)}">${esc(m.label)}</option>`).join('') || '<option value="">No schedule yet</option>';
+    renderSlots();
+  } catch (err) { toast(err.message, 'error'); }
+});
+document.getElementById('manual-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const ids = document.getElementById('m-scout').value.split(',').map(Number);
+  try {
+    if (document.getElementById('m-pit').checked) {
+      const n = document.getElementById('m-team').value.trim();
+      await api('/api/admin/assign-pit', 'POST', { user_ids: ids, team_key: 'frc' + n });
+    } else {
+      const [team_key, color] = document.getElementById('m-slot').value.split('|');
+      await api('/api/admin/assignments', 'POST', { user_ids: ids, match_key: document.getElementById('m-match-sel').value, team_key, alliance_color: color === 'red' ? 'Red' : 'Blue' });
+    }
+    closeModal('manual-modal'); toast('Assigned', 'success'); loadAssignments();
+  } catch (err) { toast(err.message, 'error'); }
+});
 
-        window.teamSelected = (selectElem) => {
-            const selectedOption = selectElem.options[selectElem.selectedIndex];
-            if (selectedOption && selectedOption.dataset.alliance) {
-                document.getElementById('assign-alliance').value = selectedOption.dataset.alliance;
-            }
-        };
-
-        window.quickAssign = (matchKey, teamKey, alliance) => {
-            const assignMatch = document.getElementById('assign-match');
-            assignMatch.value = matchKey;
-            window.matchSelected(matchKey);
-            setTimeout(() => {
-                document.getElementById('assign-team').value = teamKey;
-                document.getElementById('assign-alliance').value = alliance;
-                const form = document.getElementById('assignment-form');
-                form.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                form.classList.add('ring-2', 'ring-primary');
-                setTimeout(()=>form.classList.remove('ring-2','ring-primary'), 2000);
-            }, 50);
-        };
-
-        window.submitAssignment = async (e) => {
-            e.preventDefault();
-            const userIds = JSON.parse(document.getElementById('assign-scout').value);
-            const allianceColor = document.getElementById('assign-alliance').value;
-            
-            let matchKey = '';
-            let teamKey = '';
-
-            if (manualMode) {
-                const type = document.getElementById('manual-match-type').value;
-                const num = document.getElementById('manual-match-num').value;
-                const teamNum = document.getElementById('manual-team-num').value;
-                const eventKey = '{{ selected_year }}qcmo';
-                
-                if (!num || !teamNum) {
-                    alert("Please enter match number and team number.");
-                    return;
-                }
-                
-                matchKey = `${eventKey}_${type}${num}`;
-                teamKey = `frc${teamNum}`;
-            } else {
-                matchKey = document.getElementById('assign-match').value;
-                teamKey = document.getElementById('assign-team').value;
-            }
-
-            if (!userIds || !matchKey || !teamKey || !allianceColor) {
-                alert("Please fill in all assignment fields.");
-                return;
-            }
-
-            const payload = {
-                user_ids: userIds,
-                match_key: matchKey,
-                team_key: teamKey,
-                alliance_color: allianceColor
-            };
-            try {
-                const res = await fetch('/api/admin/assignments', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-                if(res.ok) window.location.reload();
-                else { const data = await res.json(); alert(data.error || "Failed"); }
-            } catch(err) { alert("Network error"); }
-        };
-
-        window.submitPitAssignment = async (e) => {
-            e.preventDefault();
-            const userIds = JSON.parse(document.getElementById('assign-pit-scout').value);
-            const payload = {
-                user_ids: userIds,
-                team_key: 'frc' + document.getElementById('assign-pit-team').value
-            };
-            try {
-                const res = await fetch('/api/admin/assign-pit', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-                if(res.ok) window.location.reload();
-                else { const data = await res.json(); alert(data.error || "Failed"); }
-            } catch(err) { alert("Network error"); }
-        };
-
-        window.revokeAssignment = async (idOrIds) => {
-            if(!confirm("Revoke this assignment?")) return;
-            const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
-            try {
-                // Execute deletions in sequence to avoid session issues
-                for (const id of ids) {
-                    await fetch(`/api/admin/assignments/${id}`, { method: 'DELETE' });
-                }
-                window.location.reload();
-            } catch(e) { 
-                console.error(e); 
-                alert("Failed to revoke some assignments");
-            }
-        };
-
-        window.revokeAllAssignments = async () => {
-            if(!confirm("Revoke ALL assignments? Cannot be undone.")) return;
-            const res = await fetch('/api/admin/assignments/all', { method: 'DELETE' });
-            if(res.ok) window.location.reload();
-        };
-
-        window.autoAssignAll = async () => {
-            if(!confirm("Are you sure you want to auto-assign all match scouts? This will overwrite existing assignments for {{ selected_year }}qcmo.")) return;
-            const btn = document.getElementById('auto-assign-btn');
-            const originalHTML = btn.innerHTML;
-            btn.innerHTML = `<span class="material-symbols-outlined animate-spin text-sm">autorenew</span> Assigning...`;
-            try {
-                const res = await fetch('/api/admin/auto-assign?event_key={{ selected_year }}qcmo', { method: 'POST' });
-                if(res.ok) window.location.reload();
-                else { alert("Failed to auto-assign"); btn.innerHTML = originalHTML; }
-            } catch(e) { console.error(e); btn.innerHTML = originalHTML; }
-        };
-        
-        window.autoAssignPit = async () => {
-            if(!confirm("Auto-assign pit scouting for {{ selected_year }}qcmo?")) return;
-            try {
-                const res = await fetch('/api/admin/auto-assign-pit?event_key={{ selected_year }}qcmo', { method: 'POST' });
-                if(res.ok) window.location.reload();
-                else alert("Failed to auto assign pits");
-            } catch(e) { console.error(e); }
-        };
-
-        window.autoAssign2026 = async () => {
-            if(!confirm("Ceci va effacer les assignations actuelles de {{ selected_year }}qcmo et créer les binômes pour TOUS les matchs. Continuer ?")) return;
-            const btn = document.getElementById('auto-assign-btn-2026');
-            const originalHTML = btn.innerHTML;
-            btn.innerHTML = `<span class="material-symbols-outlined animate-spin text-sm">autorenew</span> ...`;
-            btn.disabled = true;
-            
-            try {
-                const res = await fetch('/api/admin/auto-assign-2026?event_key={{ selected_year }}qcmo', { method: 'POST' });
-                const data = await res.json();
-                if(res.ok) {
-                    window.location.reload();
-                } else {
-                    alert(data.error || "Erreur lors de l'assignation");
-                    btn.innerHTML = originalHTML;
-                    btn.disabled = false;
-                }
-            } catch(err) {
-                alert("Erreur réseau");
-                btn.innerHTML = originalHTML;
-                btn.disabled = false;
-            }
-        };
-    </script>
-</body>
-</html>
+renderMembers(); renderScoutOptions(); loadAssignments();
+</script>
+{% endblock %}

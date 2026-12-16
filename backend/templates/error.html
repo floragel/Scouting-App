@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% macro body() %}
+<div class="max-w-md mx-auto text-center py-16 px-4">
+  <span class="bumper bumper-red text-5xl">{{ code }}</span>
+  <h1 class="page-title mt-6">{{ title }}</h1>
+  <p class="text-muted mt-2">{{ message }}</p>
+  <div class="mt-8 flex gap-3 justify-center">
+    <button class="btn btn-secondary" onclick="history.back()">Go back</button>
+    <a class="btn btn-primary" href="/">Open the dashboard</a>
+  </div>
+</div>
+{% endmacro %}
+{% block content %}{{ body() }}{% endblock %}
+{% block public %}<div class="min-h-[100dvh] grid place-items-center">{{ body() }}</div>{% endblock %}

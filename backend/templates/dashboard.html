@@ -1,412 +1,132 @@
-<!DOCTYPE html>
+{% extends 'base.html' %}
+{% block title %}Dashboard{% endblock %}
+{% macro team_chip(num, color, ours=False) -%}
+<span class="bumper bumper-{{ color }} text-lg {% if ours %}ring-2 ring-accent ring-offset-2 ring-offset-panel{% endif %}">{{ num }}</span>
+{%- endmacro %}
+{% block content %}
+{% set first = assignments[0] if assignments else None %}
+<div class="flex flex-wrap items-end justify-between gap-3 mb-5">
+  <div>
+    <h2 class="page-title">Hi {{ current_user.first_name }}</h2>
+    <p class="text-muted">{% if event %}{{ event.name }}{% if event.location %}, {{ event.location }}{% endif %}{% else %}No event selected for {{ selected_year }}{% endif %}</p>
+  </div>
+  <div class="flex gap-2">
+    <a href="/match-scout/new" class="btn btn-secondary"><span class="material-symbols-outlined">add</span><span>Scout a match</span></a>
+    <a href="/pit-scout/new" class="btn btn-secondary"><span class="material-symbols-outlined">build</span><span class="hidden sm:inline">Pit scout</span></a>
+  </div>
+</div>
 
-<html class="dark" lang="en">
+<div class="grid gap-4 lg:grid-cols-3">
+  <!-- Next assignment -->
+  <section class="panel overflow-hidden lg:col-span-2" aria-labelledby="next-title">
+    {% if first %}
+    {% set color = (first.alliance_color or '').lower() %}
+    <div class="h-2 {% if color == 'red' %}bg-red{% elif color == 'blue' %}bg-blue{% else %}bg-accent{% endif %}"></div>
+    <div class="panel-pad flex flex-col sm:flex-row sm:items-center gap-5">
+      <div class="flex-1 min-w-0">
+        <p id="next-title" class="text-muted font-semibold">Your next assignment{% if assignments|length > 1 %} · {{ assignments|length }} waiting{% endif %}</p>
+        {% if first.assignment_type == 'Match' %}
+        <p class="font-display font-bold text-5xl mt-1">{{ first.match_label }}</p>
+        <p class="mt-2 flex items-center gap-2 text-lg">Watch {{ team_chip(first.team_key[3:], color or 'red') }} on the {{ color or 'field' }} alliance</p>
+        {% else %}
+        <p class="font-display font-bold text-5xl mt-1">Pit interview</p>
+        <p class="mt-2 flex items-center gap-2 text-lg">Visit team <span class="bumper text-lg">{{ first.team_key[3:] }}</span> in the pits</p>
+        {% endif %}
+      </div>
+      <a href="/{{ 'match' if first.assignment_type == 'Match' else 'pit' }}-scout/{{ first.id }}" class="btn btn-primary text-lg !min-h-[56px] px-8">
+        <span class="material-symbols-outlined">play_arrow</span>Start scouting
+      </a>
+    </div>
+    {% else %}
+    <div class="panel-pad flex flex-col sm:flex-row sm:items-center gap-4">
+      <span class="material-symbols-outlined text-5xl text-good">task_alt</span>
+      <div class="flex-1"><p id="next-title" class="font-display font-bold text-2xl">You're all caught up</p>
+        <p class="text-muted">No assignment waiting. You can still scout a match or a pit on your own.</p></div>
+    </div>
+    {% endif %}
+  </section>
 
-<head>
-    <script src="/shared_assets/translator.js"></script>
-    <meta charset="utf-8" />
-    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
-    <title>Desktop Scout Dashboard Hub</title>
-    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap"
-        rel="stylesheet" />
-    <link
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
-        rel="stylesheet" />
-    <link
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
-        rel="stylesheet" />
-    <script id="tailwind-config">
-        tailwind.config = {
-            darkMode: "class",
-            theme: {
-                extend: {
-                    colors: {
-                        "primary": "#0d6cf2",
-                        "background-light": "#f5f7f8",
-                        "background-dark": "#0a0c10",
-                    },
-                    fontFamily: {
-                        "display": ["Space Grotesk", "sans-serif"]
-                    },
-                    borderRadius: {
-                        "DEFAULT": "0.25rem",
-                        "lg": "0.5rem",
-                        "xl": "0.75rem",
-                        "full": "9999px"
-                    },
-                },
-            },
-        }
-    </script>
-    <style>
-        body {
-            font-family: 'Space Grotesk', sans-serif;
-        }
+  <!-- Our next match -->
+  <section class="panel panel-pad" aria-labelledby="our-title">
+    <div class="flex items-center justify-between"><h3 id="our-title" class="font-display font-bold text-xl">Our next match</h3>
+      {% if our_next %}<span class="chip"><span data-time="{{ our_next.time or '' }}"></span></span>{% endif %}</div>
+    {% if our_next %}
+    <p class="font-display font-bold text-4xl mt-2">{{ our_next.label }}</p>
+    <div class="mt-3 grid gap-2">
+      <div class="flex gap-1.5 flex-wrap">{% for t in our_next.red %}{{ team_chip(t, 'red', t == current_user.team.team_number|string) }}{% endfor %}</div>
+      <div class="flex gap-1.5 flex-wrap">{% for t in our_next.blue %}{{ team_chip(t, 'blue', t == current_user.team.team_number|string) }}{% endfor %}</div>
+    </div>
+    <a href="/drive-team-briefing?match={{ our_next.key }}" class="btn btn-secondary w-full mt-4"><span class="material-symbols-outlined">sports_esports</span>Open match briefing</a>
+    {% else %}
+    <p class="text-muted mt-2">No upcoming match on the schedule{% if not event %} — an admin can pick the active event in the Admin hub{% endif %}.</p>
+    {% endif %}
+  </section>
+</div>
 
-        .custom-scrollbar::-webkit-scrollbar {
-            width: 4px;
-        }
+<!-- Numbers -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
+  <div class="panel panel-pad"><p class="stat-value">{{ my_matches }}</p><p class="text-muted text-sm mt-1">Matches you scouted in {{ selected_year }}</p></div>
+  <div class="panel panel-pad"><p class="stat-value">{{ my_pits }}</p><p class="text-muted text-sm mt-1">Pits you scouted</p></div>
+  <div class="panel panel-pad"><p class="stat-value">{{ active_now }}<span class="text-muted text-xl">/{{ member_count }}</span></p><p class="text-muted text-sm mt-1">Teammates online now</p></div>
+  <div class="panel panel-pad"><p class="stat-value">{{ coverage ~ '%' if coverage is not none else '—' }}</p>
+    <div class="meter mt-2"><span style="width: {{ coverage or 0 }}%"></span></div>
+    <p class="text-muted text-sm mt-1">Played slots scouted</p></div>
+</div>
 
-        .custom-scrollbar::-webkit-scrollbar-track {
-            background: transparent;
-        }
+<div class="grid gap-4 lg:grid-cols-3 mt-4">
+  <!-- Assignment queue -->
+  <section class="panel lg:col-span-1" aria-labelledby="queue-title">
+    <div class="panel-pad pb-2 flex items-center justify-between"><h3 id="queue-title" class="font-display font-bold text-xl">My assignments</h3><span class="chip">{{ assignments|length }}</span></div>
+    {% if assignments %}
+    <ul class="divide-line max-h-[420px] overflow-y-auto scrollbar-thin">
+      {% for a in assignments %}
+      <li><a href="/{{ 'match' if a.assignment_type == 'Match' else 'pit' }}-scout/{{ a.id }}" class="flex items-center gap-3 px-4 py-3 hover:bg-raised">
+        <span class="bumper {% if a.alliance_color == 'Red' %}bumper-red{% elif a.alliance_color == 'Blue' %}bumper-blue{% endif %}">{{ a.team_key[3:] }}</span>
+        <span class="flex-1 font-semibold">{{ a.match_label if a.assignment_type == 'Match' else 'Pit interview' }}</span>
+        <span class="material-symbols-outlined text-muted">chevron_right</span></a></li>
+      {% endfor %}
+    </ul>
+    {% else %}<div class="empty"><span class="material-symbols-outlined">inbox</span>Nothing assigned yet.</div>{% endif %}
+  </section>
 
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-            background: #334155;
-            border-radius: 10px;
-        }
-
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-            background: #475569;
-        }
-    </style>
-</head>
-
-<body
-    class="bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 min-h-screen flex flex-col overflow-auto">
-    <!-- Top Navigation Bar -->
-    <header
-        class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-background-light dark:bg-background-dark/80 backdrop-blur-md px-6 py-3 sticky top-0 z-50">
-        <div class="flex items-center gap-6">
-            <a href="/events" class="flex items-center gap-3 hover:opacity-80 transition-opacity cursor-pointer">
-                <div class="bg-primary p-1.5 rounded-lg text-white">
-                    <span class="material-symbols-outlined text-2xl">monitoring</span>
-                </div>
-                <h1 class="text-xl font-bold tracking-tight">FRC Scouting App</h1>
-            </a>
-            {% if is_admin %}
-            <a href="/members"
-                class="text-xs font-bold px-3 py-1.5 rounded-full bg-slate-800 text-slate-400 hover:bg-primary hover:text-white transition-all flex items-center gap-2">
-                <span class="material-symbols-outlined text-[14px]">group</span>
-                Members Directory
-            </a>
-            <div class="h-6 w-px bg-slate-200 dark:border-slate-800"></div>
-            {% endif %}
-            <!-- Season Selector -->
-            <div class="flex items-center gap-2 bg-white dark:bg-[#161e2b] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 shadow-sm transition-all hover:border-primary/50">
-                <span class="material-symbols-outlined text-sm text-slate-400">calendar_month</span>
-                <select id="season-select" onchange="const url = new URL(window.location.href); url.searchParams.set('year', this.value); window.location.href = url.href;" class="bg-transparent border-none focus:ring-0 text-sm font-bold text-slate-700 dark:text-slate-200 cursor-pointer pr-8 py-0.5">
-                    {% for year in seasons %}
-                    <option value="{{ year }}" {% if year == selected_year %}selected{% endif %}>Season {{ year }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-        </div>
-        <div
-            class="absolute left-1/2 -translate-x-1/2 flex items-center gap-4 bg-primary/10 border border-primary/20 px-6 py-2 rounded-full">
-            <span class="material-symbols-outlined text-primary text-sm">sensors</span>
-            <p class="text-primary text-sm font-bold uppercase tracking-widest">Live on Field: {{ live_match }}</p>
-        </div>
-        <div class="flex items-center gap-4">
-            <div class="text-right">
-                <p class="text-sm font-bold leading-tight">Hi, {{ user.name.split()[0] if user.name else 'Scout' }}</p>
-                <p class="text-[10px] text-slate-500 uppercase font-bold tracking-tighter">{{ user.role }}</p>
-            </div>
-            <a href="/profile/edit" class="relative block hover:scale-105 transition-transform cursor-pointer">
-                <img class="size-10 rounded-full bg-slate-200 dark:bg-slate-800 border-2 border-primary/50 overflow-hidden object-cover"
-                    alt="Profile picture of {{ user.name }}"
-                    src="{{ user.profile_picture or '/static/images/default_avatar.svg' }}">
-                <div class="absolute bottom-0 right-0 size-3 bg-green-500 border-2 border-background-dark rounded-full">
-                </div>
-            </a>
-        </div>
-    </header>
-    <!-- Main Content Area -->
-    <main class="flex-1 flex p-6 gap-6 h-full min-h-[calc(100vh-64px)] overflow-auto flex-col lg:flex-row">
-        <!-- Column 1: Action (Left) -->
-        <div class="w-[380px] flex flex-col gap-6 flex-shrink-0">
-            <!-- Up Next / Last Match Hero Card (Jinja2 Team Status Widget) -->
-            <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-2xl relative group">
-                <div class="absolute inset-0 bg-gradient-to-br from-primary/20 to-transparent opacity-50"></div>
-                <div class="p-6 relative z-10">
-                    <div class="flex justify-between items-start mb-4">
-                        {% if team_status.type == 'next_match' %}
-                        <span
-                            class="px-3 py-1 bg-green-500 text-white text-[10px] font-black uppercase tracking-widest rounded">Up
-                            Next</span>
-                        {% elif team_status.type == 'last_match' %}
-                        <span
-                            class="px-3 py-1 bg-slate-600 text-white text-[10px] font-black uppercase tracking-widest rounded">Last
-                            Match Result</span>
-                        {% else %}
-                        <span
-                            class="px-3 py-1 bg-slate-600 text-white text-[10px] font-black uppercase tracking-widest rounded">Status</span>
-                        {% endif %}
-                        <span class="text-slate-400 text-xs font-medium">{{ team_status.event_key | default('TBA')
-                            }}</span>
-                    </div>
-                    <div class="flex items-baseline gap-2 mb-1">
-                        <h2
-                            class="text-3xl font-black {% if team_status.color == 'green' %}text-green-400{% else %}text-slate-400{% endif %}">
-                            {{ team_status.text.split(':')[0] if ':' in team_status.text else team_status.text }}
-                        </h2>
-                    </div>
-                    <div class="mb-6">
-                        <h3 class="text-xl font-bold text-white tracking-tight">
-                            {% if ':' in team_status.text %}
-                            {{ team_status.text.split(':')[1] }}
-                            {% endif %}
-                        </h3>
-                    </div>
-                    <button
-                        class="w-full {% if team_status.color == 'green' %}bg-primary hover:bg-primary/90 shadow-primary/20{% else %}bg-slate-700 hover:bg-slate-600 shadow-slate-900/20{% endif %} text-white font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition-all active:scale-95 shadow-lg">
-                        <span class="material-symbols-outlined">refresh</span> Refresh Status
-                    </button>
-                </div>
-            </div>
-            <!-- My Performance Widget -->
-            <div class="bg-slate-900/40 border border-slate-800 rounded-xl p-5">
-                <h4 class="text-xs font-bold uppercase tracking-widest text-slate-500 mb-4 flex items-center gap-2">
-                    <span class="material-symbols-outlined text-sm">analytics</span>
-                    My Performance
-                </h4>
-                <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-                    <div class="bg-slate-800/50 p-3 rounded-lg border border-slate-700/50">
-                        <p class="text-slate-400 text-[9px] font-bold uppercase mb-1 whitespace-nowrap">Matches</p>
-                        <span class="text-2xl font-black text-white">{{ stats.matches_scouted }}</span>
-                    </div>
-                    <div class="bg-slate-800/50 p-3 rounded-lg border border-slate-700/50">
-                        <p class="text-slate-400 text-[9px] font-bold uppercase mb-1 whitespace-nowrap">Pit Scouted</p>
-                        <span class="text-2xl font-black text-green-400">{{ stats.pit_scouted }}</span>
-                    </div>
-                    <div class="bg-slate-800/50 p-3 rounded-lg border border-slate-700/50">
-                        <p class="text-slate-400 text-[9px] font-bold uppercase mb-1 whitespace-nowrap">Accuracy</p>
-                        <span class="text-2xl font-black text-primary">{{ stats.accuracy }}</span>
-                    </div>
-                </div>
-            </div>
-
-            {% if is_admin %}
-            <!-- Strategic & Admin Tools -->
-            <div class="bg-primary/5 border border-primary/20 rounded-xl p-5 space-y-3">
-                <h4 class="text-xs font-bold uppercase tracking-widest text-primary mb-2 flex items-center gap-2">
-                    <span class="material-symbols-outlined text-sm">shield_person</span>
-                    Strategic Tools
-                </h4>
-                <a href="/picklist"
-                    class="flex items-center justify-between p-3 rounded-lg bg-white dark:bg-slate-800/80 border border-primary/10 hover:border-primary/40 transition-all group shadow-sm">
-                    <div class="flex items-center gap-3">
-                        <span class="material-symbols-outlined text-primary">drag_indicator</span>
-                        <div class="flex flex-col">
-                            <span class="text-sm font-bold">Pick List Board</span>
-                            <span class="text-[10px] text-slate-500">Rank & drag teams for selection</span>
-                        </div>
-                    </div>
-                    <span
-                        class="material-symbols-outlined text-xs text-slate-400 group-hover:translate-x-1 transition-transform">arrow_forward_ios</span>
-                </a>
-                <a href="/head-scout-stats"
-                    class="flex items-center justify-between p-3 rounded-lg bg-white dark:bg-slate-800/80 border border-primary/10 hover:border-primary/40 transition-all group">
-                    <div class="flex items-center gap-3">
-                        <span class="material-symbols-outlined text-primary">analytics</span>
-                        <span class="text-sm font-bold">Analytics Hub</span>
-                    </div>
-                    <span
-                        class="material-symbols-outlined text-xs text-slate-400 group-hover:translate-x-1 transition-transform">arrow_forward_ios</span>
-                </a>
-                <a href="/admin-hub"
-                    class="flex items-center justify-between p-3 rounded-lg bg-white dark:bg-slate-800/80 border border-primary/10 hover:border-primary/40 transition-all group">
-                    <div class="flex items-center gap-3">
-                        <span class="material-symbols-outlined text-primary">manage_accounts</span>
-                        <span class="text-sm font-bold">Manage Scouts / Hub</span>
-                    </div>
-                    <span
-                        class="material-symbols-outlined text-xs text-slate-400 group-hover:translate-x-1 transition-transform">arrow_forward_ios</span>
-                </a>
-            </div>
-            {% endif %}
-            <!-- Quick Tips/Alerts -->
-            <div class="mt-auto bg-blue-500/5 border border-blue-500/20 rounded-lg p-4 flex gap-3">
-                <span class="material-symbols-outlined text-primary">info</span>
-                <p class="text-xs text-slate-400 leading-relaxed">
-                    <strong class="text-primary">Note:</strong> {{ dashboard_note }}
-                </p>
-            </div>
-        </div>
-        <!-- Column 2: Dashboard Content (Middle) -->
-        <div
-            class="flex-1 flex flex-col bg-slate-900/20 border border-slate-800 rounded-xl overflow-hidden shadow-inner">
-            {% if is_admin %}
-            <!-- ADMIN DASHBOARD -->
-            <div class="p-6 border-b border-slate-800 flex justify-between items-center">
-                <h3 class="text-lg font-bold flex items-center gap-3 text-primary">
-                    <span class="material-symbols-outlined">admin_panel_settings</span>
-                    Admin Panel
-                </h3>
-            </div>
-            <div class="flex-1 overflow-auto p-6 flex flex-col gap-6 custom-scrollbar">
-                <div class="bg-slate-800/50 p-6 rounded-xl border border-slate-700 flex justify-between items-center">
-                    <div>
-                        <h4 class="text-white font-bold mb-1">Match Assignments</h4>
-                        <p class="text-sm text-slate-400">Distribute upcoming matches to available scouts.</p>
-                    </div>
-                    <button
-                        class="bg-primary hover:bg-primary/90 text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2">
-                        <span class="material-symbols-outlined text-sm">assignment_add</span> Assign Matches
-                    </button>
-                </div>
-
-                <div class="grid grid-cols-2 gap-4">
-                    <div
-                        class="bg-slate-800/30 p-4 rounded-xl border border-slate-700/50 flex flex-col items-center justify-center gap-2">
-                        <span class="text-3xl font-black text-white">{{ stats.coverage }}</span>
-                        <span class="text-xs font-bold text-slate-400 uppercase tracking-widest">Scouting
-                            Coverage</span>
-                    </div>
-                    <div
-                        class="bg-slate-800/30 p-4 rounded-xl border border-slate-700/50 flex flex-col items-center justify-center gap-2">
-                        <span class="text-3xl font-black text-white">{{ stats.active_now }}</span>
-                        <span class="text-xs font-bold text-slate-400 uppercase tracking-widest">Active Scouts</span>
-                    </div>
-                </div>
-            </div>
-            {% else %}
-            <!-- SCOUT ASSIGNMENTS -->
-            <div class="p-6 border-b border-slate-800 flex justify-between items-center">
-                <h3 class="text-lg font-bold flex items-center gap-3">
-                    <span class="material-symbols-outlined text-slate-400">assignment_turned_in</span>
-                    My Assignments
-                </h3>
-                <div class="flex items-center gap-2">
-                    <span class="text-xs font-bold text-slate-500 uppercase tracking-widest">Pending: {{
-                        assignments|length }}</span>
-                </div>
-            </div>
-            <div class="flex-1 overflow-auto custom-scrollbar">
-                <table class="w-full text-left border-collapse">
-                    <thead class="sticky top-0 bg-slate-900/90 backdrop-blur-sm z-10">
-                        <tr class="text-[10px] uppercase font-black tracking-widest text-slate-500">
-                            <th class="px-6 py-4">Match</th>
-                            <th class="px-6 py-4">Team</th>
-                            <th class="px-6 py-4">Alliance</th>
-                            <th class="px-6 py-4 text-center">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-800">
-                        {% for assignment in assignments %}
-                        <tr class="group hover:bg-slate-800/40 transition-colors">
-                            <td class="px-6 py-4 text-sm font-medium text-slate-300">
-                                {% if assignment.assignment_type == 'Pit' %}
-                                    Pit Scouting
-                                {% else %}
-                                    {{ assignment.match_key }}
-                                {% endif %}
-                            </td>
-                            <td class="px-6 py-4 text-sm font-bold text-white">{{ assignment.team_key }}</td>
-                            <td class="px-6 py-4 text-sm font-bold {% if assignment.alliance_color == 'Red' %}text-red-500{% elif assignment.alliance_color == 'Blue' %}text-blue-500{% else %}text-emerald-500{% endif %}">
-                                {{ assignment.alliance_color or 'N/A' }}
-                            </td>
-                            <td class="px-6 py-4 text-center">
-                                {% if assignment.assignment_type == 'Pit' %}
-                                    <a href="/pit-scout/{{ assignment.id }}"
-                                        class="bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500 hover:text-white px-3 py-1.5 rounded-md text-xs font-bold transition-colors inline-block text-center cursor-pointer">Start Pit Scout</a>
-                                {% else %}
-                                    <a href="/match-scout/{{ assignment.id }}"
-                                        class="bg-primary/20 text-primary hover:bg-primary hover:text-white px-3 py-1.5 rounded-md text-xs font-bold transition-colors inline-block text-center cursor-pointer">Start Scouting</a>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% else %}
-                        <tr>
-                            <td colspan="4" class="px-6 py-12 text-center text-slate-500 italic">No pending assignments!
-                                Enjoy the matches.</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% endif %}
-        </div>
-        <!-- Column 3: Event Schedule (Right) -->
-        <div
-            class="w-[420px] flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-2xl flex-shrink-0">
-            <div class="p-6 border-b border-slate-800 bg-slate-900/50">
-                <div class="flex justify-between items-center mb-1">
-                    <h3 class="text-lg font-bold flex items-center gap-3">
-                        <span class="material-symbols-outlined text-slate-400">calendar_month</span>
-                        Event Schedule
-                    </h3>
-                    <button
-                        class="material-symbols-outlined text-slate-500 hover:text-white transition-colors">search</button>
-                </div>
-                <p class="text-xs font-bold text-slate-500 uppercase tracking-widest">{{ event_name | default('Competition') }}</p>
-            </div>
-            <div class="flex-1 overflow-auto custom-scrollbar">
-                <table class="w-full text-[11px] font-medium border-collapse">
-                    <thead class="sticky top-0 bg-slate-950/90 backdrop-blur-sm z-10 border-b border-slate-800">
-                        <tr class="text-slate-500 uppercase font-black tracking-tighter">
-                            <th class="px-4 py-3">#</th>
-                            <th class="px-4 py-3 text-red-500/80">Red Alliance</th>
-                            <th class="px-4 py-3 text-primary">Blue Alliance</th>
-                            <th class="px-4 py-3 text-right">Time</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-800">
-                        {% for match in event_matches %}
-                        <tr
-                            class="hover:bg-slate-800/40 transition-colors {% if match.match_number == live_match.split()[1] | default('') %}bg-primary/5 border-y border-primary/20{% endif %}">
-                            <td class="px-4 py-3 text-white font-bold">{{ match.comp_level | upper }} {{
-                                match.match_number }}</td>
-                            <td class="px-4 py-3">
-                                <div class="flex gap-1.5 flex-wrap">
-                                    {% for r_team in match.alliances.red.team_keys %}
-                                    <span class="text-red-400 font-bold">{{ r_team.replace('frc','') }}</span>
-                                    {% endfor %}
-                                </div>
-                            </td>
-                            <td class="px-4 py-3">
-                                <div class="flex gap-1.5 flex-wrap">
-                                    {% for b_team in match.alliances.blue.team_keys %}
-                                    <span class="text-primary font-bold">{{ b_team.replace('frc','') }}</span>
-                                    {% endfor %}
-                                </div>
-                            </td>
-                            <td class="px-4 py-3 text-right text-slate-500 font-bold whitespace-nowrap">
-                                {% if match.time %}
-                                <span class="match-time" data-timestamp="{{ match.time }}">--:--</span>
-                                {% else %}
-                                TBD
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% else %}
-                        <tr>
-                            <td colspan="4" class="px-4 py-16 text-center">
-                                <span class="material-symbols-outlined text-4xl text-slate-700 mb-2">event_busy</span>
-                                <p class="text-slate-500 italic text-sm">No matches available for {{ selected_year }} competition yet.</p>
-                                <p class="text-[10px] text-slate-600 uppercase font-black tracking-widest mt-1">Check back once the season begins!</p>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <div class="p-4 bg-slate-950 border-t border-slate-800 flex justify-center">
-                <a href="{% if team_status.event_key %}https://www.thebluealliance.com/event/{{ team_status.event_key }}{% else %}/dashboard{% endif %}"
-                    target="_blank"
-                    class="text-[10px] font-black uppercase tracking-widest text-primary flex items-center gap-1 hover:underline cursor-pointer">
-                    View Full Competition Schedule
-                    <span class="material-symbols-outlined text-sm">arrow_outward</span>
-                </a>
-            </div>
-        </div>
-    </main>
-    <!-- Bottom Action Bar / Shortcuts removed -->
-
-    <footer
-        class="h-10 border-t border-slate-200 dark:border-slate-800 bg-background-light dark:bg-slate-950 flex items-center px-6 justify-center shrink-0 mt-auto">
-        <p class="text-xs text-slate-500 font-medium">© Nayl Lahlou, Team 6622 FRC-Scouting-App • v{{ version }}</p>
-    </footer>
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            document.querySelectorAll('.match-time').forEach(el => {
-                const ts = el.getAttribute('data-timestamp');
-                if (ts) {
-                    el.textContent = new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                }
-            });
-        });
-    </script>
-</body>
-</html>
+  <!-- Schedule -->
+  <section class="panel lg:col-span-2" aria-labelledby="sched-title">
+    <div class="panel-pad pb-2 flex flex-wrap gap-2 items-center justify-between">
+      <h3 id="sched-title" class="font-display font-bold text-xl">Qualification schedule</h3>
+      <label class="flex items-center gap-2 text-sm font-semibold text-muted"><input type="checkbox" class="check" id="only-ours"> Only our matches</label>
+    </div>
+    {% if schedule %}
+    <div class="table-wrap max-h-[460px] overflow-y-auto scrollbar-thin">
+      <table class="data-table" id="sched">
+        <thead><tr><th>Match</th><th>Time</th><th>Red</th><th>Blue</th><th class="num">Score</th></tr></thead>
+        <tbody>
+          {% for m in schedule %}
+          <tr data-ours="{{ 1 if m.ours else 0 }}" class="{% if m.ours %}bg-accent/5{% endif %} {% if m.played %}text-muted{% endif %}">
+            <td class="font-bold whitespace-nowrap">{{ m.label }}{% if m.ours %} <span class="material-symbols-outlined icon-fill text-accent-ink text-[16px]" title="Our match">star</span>{% endif %}</td>
+            <td class="whitespace-nowrap"><span data-time="{{ m.time or '' }}"></span></td>
+            <td class="whitespace-nowrap">{% for t in m.red %}<span class="font-semibold text-red {% if t == current_user.team.team_number|string %}underline{% endif %}">{{ t }}</span>{% if not loop.last %} {% endif %}{% endfor %}</td>
+            <td class="whitespace-nowrap">{% for t in m.blue %}<span class="font-semibold text-blue {% if t == current_user.team.team_number|string %}underline{% endif %}">{{ t }}</span>{% if not loop.last %} {% endif %}{% endfor %}</td>
+            <td class="num whitespace-nowrap">{% if m.played %}<span class="text-red font-bold">{{ m.red_score }}</span>–<span class="text-blue font-bold">{{ m.blue_score }}</span>{% else %}—{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="empty"><span class="material-symbols-outlined">event_busy</span>The schedule isn't published yet.</div>{% endif %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('[data-time]').forEach((el) => { el.textContent = el.dataset.time ? fmtTime(+el.dataset.time) : 'TBD'; });
+const only = document.getElementById('only-ours');
+if (only) {
+  only.checked = localStorage.getItem('scout.onlyOurs') === '1';
+  const apply = () => { document.querySelectorAll('#sched tbody tr').forEach((tr) => { tr.hidden = only.checked && tr.dataset.ours !== '1'; }); localStorage.setItem('scout.onlyOurs', only.checked ? '1' : '0'); };
+  only.addEventListener('change', apply); apply();
+}
+// Scroll the schedule to the first unplayed match
+const next = document.querySelector('#sched tbody tr:not(.text-muted)');
+if (next) next.parentElement.parentElement.parentElement.scrollTop = Math.max(0, next.offsetTop - 80);
+</script>
+{% endblock %}

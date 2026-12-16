@@ -1,0 +1,286 @@
+/* StanRobotix Scouting — shared client helpers (loaded on every page). */
+(function () {
+  'use strict';
+
+  // ─── HTML escaping: ALWAYS wrap user data in esc() before innerHTML ───
+  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' };
+  window.esc = function (v) {
+    if (v === null || v === undefined) return '';
+    return String(v).replace(/[&<>"'`]/g, (c) => ESC[c]);
+  };
+
+  // ─── Toasts ───
+  window.toast = function (message, type) {
+    let root = document.getElementById('toast-root');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'toast-root';
+      root.setAttribute('role', 'status');
+      root.setAttribute('aria-live', 'polite');
+      document.body.appendChild(root);
+    }
+    const el = document.createElement('div');
+    el.className = 'toast' + (type ? ' toast-' + type : '');
+    const icon = type === 'error' ? 'error' : type === 'success' ? 'check_circle' : 'info';
+    el.innerHTML = '<span class="material-symbols-outlined">' + icon + '</span><span></span>';
+    el.lastChild.textContent = message;
+    root.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; }, 3800);
+    setTimeout(() => el.remove(), 4200);
+  };
+
+  // ─── API helper ───
+  window.apiFetch = function (url, options) {
+    options = options || {};
+    if (!options.credentials) options.credentials = 'same-origin';
+    return fetch(url, options);
+  };
+
+  /** JSON request; throws Error(message) on HTTP errors. */
+  window.api = async function (url, method, body) {
+    const opts = { method: method || 'GET', credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
+    if (body instanceof FormData) {
+      opts.body = body;
+    } else if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* non JSON */ }
+    if (!res.ok) {
+      if (res.status === 401) { window.location.href = '/login?next=' + encodeURIComponent(location.pathname); }
+      const err = new Error((data && (data.error && data.message && data.error !== data.message ? data.message : data.error || data.message)) || ('Request failed (' + res.status + ')'));
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  };
+
+  // ─── Offline submission queue (match / pit scouting) ───
+  const QKEY = 'scout.pendingSubmissions.v1';
+  const readQ = () => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (_) { return []; } };
+  const writeQ = (q) => { localStorage.setItem(QKEY, JSON.stringify(q)); updateQueueBadge(); };
+
+  window.offlineQueue = {
+    items: readQ,
+    add(url, payload, label) {
+      const q = readQ();
+      q.push({ url, payload, label: label || url, at: new Date().toISOString() });
+      writeQ(q);
+    },
+    async flush() {
+      const q = readQ();
+      if (!q.length || !navigator.onLine) return 0;
+      const left = [];
+      let sent = 0;
+      for (const item of q) {
+        try {
+          const res = await fetch(item.url, { method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item.payload) });
+          if (res.ok) { sent++; continue; }
+          if (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 429) {
+            const d = await res.json().catch(() => ({}));
+            toast('Could not sync ' + item.label + ': ' + (d.error || res.status), 'error');
+            continue; // drop permanently invalid items
+          }
+          left.push(item);
+        } catch (_) { left.push(item); }
+      }
+      writeQ(left);
+      if (sent) toast(sent + ' saved submission' + (sent > 1 ? 's' : '') + ' synced', 'success');
+      return sent;
+    },
+  };
+
+  function updateQueueBadge() {
+    const n = readQ().length;
+    document.querySelectorAll('[data-queue-count]').forEach((el) => {
+      el.textContent = n;
+      el.closest('[data-queue-indicator]')?.classList.toggle('hidden', n === 0);
+    });
+  }
+
+  /** POST JSON; if the network is down, keep it in the offline queue. */
+  window.submitOrQueue = async function (url, payload, label) {
+    try {
+      const data = await window.api(url, 'POST', payload);
+      return { ok: true, data };
+    } catch (e) {
+      if (e.status) throw e; // server answered with an error: show it
+      window.offlineQueue.add(url, payload, label);
+      return { ok: false, queued: true };
+    }
+  };
+
+  // ─── Theme ───
+  window.setTheme = function (theme) {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('scout.theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = theme === 'light' ? '#EEF1F5' : '#141B26';
+    document.querySelectorAll('[data-theme-icon]').forEach((i) => { i.textContent = theme === 'light' ? 'dark_mode' : 'light_mode'; });
+  };
+  window.toggleTheme = function () {
+    window.setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  };
+
+  // ─── Modals / sheets ───
+  window.openModal = function (id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('hidden');
+    el.querySelector('[autofocus], input, select, textarea, button')?.focus();
+    document.body.style.overflow = 'hidden';
+  };
+  window.closeModal = function (id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.add('hidden');
+    document.body.style.overflow = '';
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.modal-backdrop:not(.hidden), [data-sheet]:not(.hidden)').forEach((m) => {
+      m.classList.add('hidden');
+      document.body.style.overflow = '';
+    });
+  });
+  document.addEventListener('click', (e) => {
+    const bd = e.target.closest('.modal-backdrop');
+    if (bd && e.target === bd) { bd.classList.add('hidden'); document.body.style.overflow = ''; }
+    const closer = e.target.closest('[data-close]');
+    if (closer) { const t = document.getElementById(closer.dataset.close); t?.classList.add('hidden'); document.body.style.overflow = ''; }
+    const opener = e.target.closest('[data-open]');
+    if (opener) { e.preventDefault(); window.openModal(opener.dataset.open); }
+  });
+
+  window.confirmAction = function (message) { return window.confirm(message); };
+
+  // ─── Season selector: ?year= ───
+  window.setSeason = function (year) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('year', year);
+    window.location.href = url.toString();
+  };
+
+  window.logout = async function () {
+    try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* ignore */ }
+    window.location.href = '/login';
+  };
+
+  window.fmtTime = function (unix) {
+    if (!unix) return 'TBD';
+    return new Date(unix * 1000).toLocaleTimeString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  };
+
+  // ─── Online / offline state ───
+  function syncOnline() {
+    document.body.classList.toggle('is-offline', !navigator.onLine);
+    if (navigator.onLine) window.offlineQueue.flush();
+  }
+  window.addEventListener('online', syncOnline);
+  window.addEventListener('offline', syncOnline);
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const flash = sessionStorage.getItem('scout.flash');
+    if (flash) { sessionStorage.removeItem('scout.flash'); window.toast(flash, 'success'); }
+    updateQueueBadge();
+    syncOnline();
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      navigator.serviceWorker.register('/service-worker.js', { scope: '/' }).catch(() => {});
+      navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'flush-queue') window.offlineQueue.flush(); });
+    }
+  });
+})();
+
+/* Draw autonomous paths + start positions (normalised 0..1 coords) on a canvas
+ * placed over the field image. Individual paths are faint, the average start is a square. */
+window.drawAutoPaths = function (canvas, matches, opts) {
+  if (!canvas) return;
+  opts = opts || {};
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, rect.width * dpr);
+  canvas.height = Math.max(1, rect.height * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+  ctx.clearRect(0, 0, W, H);
+  const parse = (v) => { if (!v || v === 'None') return null; try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (_) { return null; } };
+  let sx = 0, sy = 0, n = 0;
+  (matches || []).forEach((m) => {
+    const strokes = parse(m.auto_trajectory);
+    if (Array.isArray(strokes)) {
+      strokes.forEach((s) => {
+        if (!s || !Array.isArray(s.points) || s.points.length < 2) return;
+        ctx.beginPath();
+        ctx.globalAlpha = opts.single ? 0.95 : 0.35;
+        ctx.strokeStyle = s.color && /^#[0-9a-f]{3,8}$/i.test(s.color) ? s.color : '#3E8BFF';
+        ctx.lineWidth = opts.single ? 4 : 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        s.points.forEach((p, i) => (i ? ctx.lineTo(p.x * W, p.y * H) : ctx.moveTo(p.x * W, p.y * H)));
+        ctx.stroke();
+      });
+    }
+    const sp = parse(m.starting_position);
+    if (sp && typeof sp.x === 'number') {
+      ctx.globalAlpha = 0.5; ctx.fillStyle = '#F2C230';
+      ctx.beginPath(); ctx.arc(sp.x * W, sp.y * H, 5, 0, Math.PI * 2); ctx.fill();
+      sx += sp.x; sy += sp.y; n++;
+    }
+  });
+  ctx.globalAlpha = 1;
+  if (n > 1 && !opts.single) {
+    const x = (sx / n) * W, y = (sy / n) * H;
+    ctx.fillStyle = '#F2C230'; ctx.strokeStyle = '#141B26'; ctx.lineWidth = 2;
+    ctx.fillRect(x - 9, y - 9, 18, 18); ctx.strokeRect(x - 9, y - 9, 18, 18);
+  }
+};
+
+/* ─── Scouting payloads: full export format <-> compact QR format ───
+ * Full format is what /api/import-scout-data accepts. Compact keeps QR codes small
+ * enough to scan from a phone screen in a noisy stand. */
+window.scoutPayload = {
+  compact(full) {
+    const m = full.metadata || {};
+    if (full.technical_specs || full.game_compliance) {
+      const ts = full.technical_specs || {}, gc = full.game_compliance || {}, a = full.autonomous || {}, d = ts.dimensions || {};
+      return { v: 2, p: 1, t: m.team_key, e: m.event_key || undefined, s: m.scout_id || m.scouter_id || 0,
+        ts: [ts.drivetrain, ts.motor_type, ts.motor_count, ts.weight_lbs, d.length_in, d.width_in],
+        gc: [gc.max_fuel_capacity, gc.climb_level, gc.intake_type, gc.scoring_preference],
+        a: [a.leave_starting_line, a.score_fuel_hub, a.collect_extra_fuel, a.climb_tower_l1].map((b) => (b ? 1 : 0)),
+        n: (full.analysis || {}).notes || '' };
+    }
+    const a = full.autonomous || {}, t = full.teleop || {}, sp = a.starting_position;
+    return { v: 2, m: m.match_key, t: m.team_key, s: m.scouter_id || 0,
+      a: [sp && typeof sp.x === 'number' ? [+sp.x.toFixed(3), +sp.y.toFixed(3)] : null, a.start_balls, a.balls_shot, a.balls_scored, a.climb || 'None'],
+      tO: [t.intake_speed, t.shooter_accuracy, t.balls_shot, t.passes_bump ? 1 : 0, t.passes_trench ? 1 : 0],
+      e: (full.endgame || {}).climb || 'None', n: full.notes || '' };
+  },
+  expand(c) {
+    if (c.metadata) return c; // already full
+    if (c.p === 1) {
+      const ts = c.ts || [], gc = c.gc || [], a = c.a || [];
+      return { metadata: { team_key: c.t, event_key: c.e, scout_id: c.s || 0 },
+        technical_specs: { drivetrain: ts[0], motor_type: ts[1], motor_count: ts[2], weight_lbs: ts[3], dimensions: { length_in: ts[4], width_in: ts[5] } },
+        game_compliance: { max_fuel_capacity: gc[0], climb_level: gc[1], intake_type: gc[2], scoring_preference: gc[3] },
+        autonomous: { leave_starting_line: a[0] === 1, score_fuel_hub: a[1] === 1, collect_extra_fuel: a[2] === 1, climb_tower_l1: a[3] === 1 },
+        analysis: { notes: c.n } };
+    }
+    const a = c.a || [], t = c.tO || [], sp = Array.isArray(a[0]) ? a[0] : null;
+    return { metadata: { match_key: c.m, team_key: c.t, scouter_id: c.s },
+      autonomous: { starting_position: sp ? { x: +sp[0], y: +sp[1] } : null, start_balls: a[1], balls_shot: a[2], balls_scored: a[3], climb: a[4] || 'None' },
+      teleop: { intake_speed: t[0], shooter_accuracy: t[1], balls_shot: t[2], passes_bump: t[3] === 1, passes_trench: t[4] === 1 },
+      endgame: { climb: c.e }, notes: c.n };
+  },
+  label(full) {
+    const m = full.metadata || {};
+    return (m.match_key ? m.match_key.split('_').pop().toUpperCase() : 'Pit') + ' · ' + String(m.team_key || '?').replace('frc', '');
+  },
+};
+
+window.chartColor = function (v) {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  return raw ? 'rgb(' + raw.split(/\s+/).join(',') + ')' : '#888';
+};

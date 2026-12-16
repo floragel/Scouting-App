@@ -1,155 +1,37 @@
-<!DOCTYPE html>
-<html class="dark" lang="en">
-
-<head>
-    <script src="/shared_assets/translator.js"></script>
-    <meta charset="utf-8" />
-    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
-    <title>Member Directory - FRC Scouting App</title>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1" rel="stylesheet" />
-    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <script id="tailwind-config">
-        tailwind.config = {
-            darkMode: "class",
-            theme: {
-                extend: {
-                    colors: {
-                        "primary": "#0d6cf2",
-                        "background-light": "#f5f7f8",
-                        "background-dark": "#0a0c10",
-                    },
-                    fontFamily: { "display": ["Space Grotesk", "sans-serif"] },
-                    borderRadius: { "DEFAULT": "0.5rem", "lg": "0.75rem", "xl": "1rem", "full": "9999px" },
-                },
-            },
-        }
-    </script>
-</head>
-
-<body class="bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 min-h-screen flex flex-col font-display">
-
-    <!-- Header -->
-    <header class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-6 py-4 sticky top-0 bg-background-light/95 dark:bg-background-dark/95 backdrop-blur-sm z-50">
-        <div class="flex items-center gap-4">
-            <a href="/" class="text-primary hover:opacity-80 transition-opacity">
-                <span class="material-symbols-outlined text-3xl">group</span>
-            </a>
-            <h1 class="text-xl font-bold tracking-tight">Member Directory</h1>
-        </div>
-        <div class="flex items-center gap-4">
-            <a href="/" class="px-4 py-2 rounded-lg bg-slate-200 dark:bg-slate-800 text-sm font-bold flex items-center gap-2">
-                <span class="material-symbols-outlined text-[18px]">home</span>
-                Dashboard
-            </a>
-            <!-- Season Selector -->
-            <div class="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 shadow-sm transition-all hover:border-primary/50">
-                <span class="material-symbols-outlined text-sm text-slate-400">calendar_month</span>
-                <select id="season-select" onchange="window.location.href='/members?year='+this.value" class="bg-transparent border-none focus:ring-0 text-sm font-bold text-slate-700 dark:text-slate-200 cursor-pointer pr-8 py-0.5">
-                    {% for year in seasons %}
-                    <option value="{{ year }}" {% if year == selected_year %}selected{% endif %}>Season {{ year }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-        </div>
-    </header>
-
-    <main class="flex-1 w-full max-w-5xl mx-auto p-6 md:p-10">
-        <div class="mb-10 text-center md:text-left">
-            <h2 class="text-3xl font-black text-white mb-2">Meet the Team</h2>
-            <p class="text-slate-400">Discover your fellow scouts and their contributions to the {{ selected_year }} season.</p>
-        </div>
-
-        <div class="bg-slate-900/50 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl">
-            <!-- Search Bar -->
-            <div class="p-6 border-b border-slate-800 flex flex-col md:flex-row justify-between items-center gap-4">
-                <div class="relative w-full md:w-96">
-                    <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">search</span>
-                    <input id="directory-search" type="text" placeholder="Search members by name or role..." 
-                        class="w-full pl-10 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all" />
-                </div>
-                <div class="flex items-center gap-2">
-                    <span class="text-xs font-bold text-slate-500 uppercase tracking-widest">Total Members:</span>
-                    <span class="text-sm font-black text-primary">{{ team_members|length }}</span>
-                </div>
-            </div>
-
-            <!-- Members Grid -->
-            <div id="members-grid" class="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                <!-- Populated by JS -->
-            </div>
-        </div>
-    </main>
-
-    <footer class="p-6 text-center border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-black/20">
-        <p class="text-xs text-slate-500 font-medium">© Nayl Lahlou, Team 6622 FRC-Scouting-App • v{{ version }}</p>
-    </footer>
-
-    <script id="members-data" type="application/json">{{ members_json | safe }}</script>
-    <script>
-        const membersData = JSON.parse(document.getElementById('members-data').textContent);
-        const grid = document.getElementById('members-grid');
-        const searchInput = document.getElementById('directory-search');
-
-        function renderMembers(data) {
-            grid.innerHTML = '';
-            if (data.length === 0) {
-                grid.innerHTML = '<div class="col-span-full py-20 text-center text-slate-500 italic">No members found matching your search.</div>';
-                return;
-            }
-
-            data.forEach(m => {
-                const card = document.createElement('div');
-                card.className = "bg-slate-800/40 border border-slate-700/50 p-5 rounded-2xl hover:border-primary/40 hover:bg-slate-800/60 transition-all group";
-                
-                const profilePic = m.profile_picture || '/static/images/default_avatar.svg';
-                
-                const roles = m.roles || (m.role ? m.role.split(',').map(r => r.trim()).filter(Boolean) : ['Scout']);
-                const roleBadges = roles.map(role => {
-                    let colorClass = 'text-slate-400 bg-slate-900 border-slate-800';
-                    if (['Admin', 'Captain', 'Head Scout'].includes(role)) colorClass = 'text-blue-400 bg-blue-500/10 border-blue-500/20';
-                    else if (role.includes('Lead')) colorClass = 'text-amber-400 bg-amber-400/10 border-amber-400/20';
-                    else if (role === 'Pit Scout') colorClass = 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20';
-                    else if (role === 'Stand Scout') colorClass = 'text-violet-400 bg-violet-400/10 border-violet-400/20';
-                    else if (role === 'Media') colorClass = 'text-pink-400 bg-pink-400/10 border-pink-400/20';
-                    return `<span class="inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-tighter border ${colorClass}">${role}</span>`;
-                }).join('');
-
-                card.innerHTML = `
-                    <div class="flex items-center gap-4 mb-4">
-                        <img src="${profilePic}" class="size-12 rounded-full border-2 border-slate-700 object-cover shrink-0" alt="${m.name}'s profile">
-                        <div class="min-w-0">
-                            <h3 class="font-bold text-white truncate group-hover:text-primary transition-colors">${m.name || 'Unknown'}</h3>
-                            <div class="flex flex-wrap gap-1 mt-1">${roleBadges}</div>
-                        </div>
-                    </div>
-                    <div class="space-y-2">
-                        <div class="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider">
-                            <span class="text-slate-500">Stats</span>
-                            <span class="text-white">${m.matches_scouted || 0} Matches / ${m.pit_scouted || 0} Pits</span>
-                        </div>
-                        <div class="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden">
-                            <div class="h-full bg-primary rounded-full transition-all duration-500" style="width: ${Math.min(100, ((m.matches_scouted || 0) + (m.pit_scouted || 0)) * 5)}%"></div>
-                        </div>
-                    </div>
-                `;
-                grid.appendChild(card);
-            });
-        }
-
-        searchInput.addEventListener('input', (e) => {
-            const term = e.target.value.toLowerCase();
-            const filtered = membersData.filter(m => 
-                (m.name || '').toLowerCase().includes(term) || 
-                (m.email && m.email.toLowerCase().includes(term)) ||
-                (m.role && m.role.toLowerCase().includes(term)) ||
-                (m.roles && m.roles.some(r => r.toLowerCase().includes(term)))
-            );
-            renderMembers(filtered);
-        });
-
-        // Initial render
-        renderMembers(membersData);
-    </script>
-</body>
-</html>
+{% extends 'base.html' %}
+{% block title %}Members{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+  <div><h2 class="page-title">Team {{ current_user.team.team_number }} members</h2>
+    <p class="text-muted">{{ members|length }} active members · contributions in {{ selected_year }}</p></div>
+  <div class="relative w-full sm:w-72">
+    <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-muted">search</span>
+    <input id="q" type="search" class="field pl-10" placeholder="Search name or role" aria-label="Search members">
+  </div>
+</div>
+<ul id="grid" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+  {% for m in members %}
+  <li class="panel panel-pad flex items-center gap-4" data-search="{{ (m.name ~ ' ' ~ m.role)|lower }}">
+    {% if m.profile_picture %}<img src="{{ m.profile_picture }}" alt="" class="size-14 rounded-full object-cover shrink-0" loading="lazy">
+    {% else %}<span class="size-14 rounded-full bg-raised border border-line grid place-items-center font-display text-xl font-bold shrink-0">{{ ((m.name or '?').split()|map('first')|join('')|upper)[:2] }}</span>{% endif %}
+    <div class="min-w-0 flex-1">
+      <p class="font-bold truncate">{{ m.name }}{% if m.id == current_user.id %} <span class="text-muted font-normal">(you)</span>{% endif %}</p>
+      <div class="flex flex-wrap gap-1 mt-1">{% for r in m.roles %}<span class="chip {% if r in ['Admin','Captain','Head Scout'] or 'Lead' in r %}chip-accent{% endif %}">{{ r }}</span>{% endfor %}</div>
+      {% if m.partner_name %}<p class="text-sm text-muted mt-1">Binôme with {{ m.partner_name }}</p>{% endif %}
+    </div>
+    <div class="text-right shrink-0">
+      <p class="stat-value text-2xl">{{ m.matches_scouted }}<span class="text-muted text-base"> / {{ m.pit_scouted }}</span></p>
+      <p class="text-xs text-muted">matches / pits</p>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('q').addEventListener('input', (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('#grid > li').forEach((li) => { li.hidden = q && !li.dataset.search.includes(q); });
+});
+</script>
+{% endblock %}

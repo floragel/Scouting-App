@@ -1,996 +1,366 @@
-<!DOCTYPE html>
+{% extends 'base.html' %}
+{% block title %}{{ ('Scout ' ~ match_label ~ ' · ' ~ team_key|replace('frc', '')) if match_key else 'Scout a match' }}{% endblock %}
+{% block body_class %}scout-form{% endblock %}
+{% block head %}<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+<style>
+  .field-wrap { position: relative; aspect-ratio: 2 / 1; border-radius: 14px; overflow: hidden; background: rgb(var(--c-bg)); border: 1px solid rgb(var(--c-line)); touch-action: none; user-select: none; }
+  .field-wrap img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: .85; pointer-events: none; }
+  .field-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .swatch { width: 36px; height: 36px; border-radius: 999px; border: 3px solid transparent; }
+  .swatch[aria-pressed="true"] { border-color: rgb(var(--c-ink)); }
+  .phase-nav { position: sticky; top: calc(var(--shell-top) + env(safe-area-inset-top)); z-index: 20; background: rgb(var(--c-bg) / .92); backdrop-filter: blur(8px); }
+  /* Focus mode while scouting: no tab bar on phones, the submit bar takes its place */
+  body.scout-form .app-tabbar { display: none; }
+  body.scout-form .app-main { padding-bottom: 16px; }
+  .scout-actions { position: sticky; bottom: 0; z-index: 25; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  @media (min-width: 1024px) { .phase-nav { display: none; } .phase { display: block !important; } }
+</style>{% endblock %}
+{% block content %}
+{% set alliance_cls = 'bumper-red' if alliance == 'red' else ('bumper-blue' if alliance == 'blue' else '') %}
+<div class="flex flex-wrap items-center gap-3 mb-3">
+  <a href="/dashboard" class="btn btn-ghost btn-icon" aria-label="Back to dashboard"><span class="material-symbols-outlined">arrow_back</span></a>
+  {% if match_key %}
+  <div class="flex items-center gap-3 min-w-0">
+    <span class="bumper bumper-lg {{ alliance_cls }}">{{ team_key|replace('frc', '') }}</span>
+    <div class="min-w-0"><h2 class="page-title leading-none">{{ match_label }}</h2><p class="text-muted truncate">{{ team_name or 'Team ' ~ team_key|replace('frc', '') }}{% if alliance %} · {{ alliance|capitalize }} alliance{% endif %}</p></div>
+  </div>
+  {% else %}
+  <div><h2 class="page-title leading-none">Scout a match</h2><p class="text-muted">No assignment needed. Pick the match and the robot you are watching.</p></div>
+  {% endif %}
+</div>
 
-<html class="dark" lang="en">
+<form id="scout-form" novalidate>
+{% if manual %}
+<section class="panel panel-pad mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Match details">
+  <div><label class="label" for="m-event">Event key</label><input id="m-event" class="field" value="{{ event_key }}" required maxlength="30" placeholder="2026qcmo" autocapitalize="off"></div>
+  <div><span class="label">Match type</span>
+    <div class="seg" role="radiogroup" aria-label="Match type">
+      <input type="radio" name="level" id="lv-qm" value="qm" checked><label for="lv-qm">Qual</label>
+      <input type="radio" name="level" id="lv-sf" value="sf"><label for="lv-sf">Playoff</label>
+      <input type="radio" name="level" id="lv-f" value="f"><label for="lv-f">Final</label>
+    </div></div>
+  <div class="grid grid-cols-2 gap-2">
+    <div><label class="label" for="m-number">Match #</label><input id="m-number" class="field" inputmode="numeric" required pattern="[0-9]*" placeholder="12"></div>
+    <div id="set-wrap" class="hidden"><label class="label" for="m-set">Set #</label><input id="m-set" class="field" inputmode="numeric" value="1"></div>
+  </div>
+  <div><label class="label" for="m-team">Team #</label><input id="m-team" class="field" inputmode="numeric" required placeholder="6622"></div>
+</section>
+{% endif %}
 
-<head>
-    <script src="/shared_assets/translator.js"></script>
-    <script src="/shared_assets/api_config.js"></script>
-    <meta charset="utf-8" />
-    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
-    <title>Match Scouting Entry - FRC Scouting App</title>
-    <!-- Fonts -->
-    <link href="https://fonts.googleapis.com" rel="preconnect" />
-    <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect" />
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap"
-        rel="stylesheet" />
-    <link
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
-        rel="stylesheet" />
-    <link
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
-        rel="stylesheet" />
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <!-- QR Code Library -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <!-- Theme Config -->
-    <script id="tailwind-config">
-        tailwind.config = {
-            darkMode: "class",
-            theme: {
-                extend: {
-                    colors: {
-                        "primary": "#0d6cf2",
-                        "background-light": "#f5f7f8",
-                        "background-dark": "#101823", // Matches component provided
-                        "surface-dark": "#1e293b",
-                        "surface-light": "#ffffff",
-                    },
-                    fontFamily: {
-                        "display": ["Space Grotesk", "sans-serif"],
-                        "body": ["Space Grotesk", "sans-serif"]
-                    },
-                    borderRadius: {
-                        "DEFAULT": "0.5rem",
-                        "lg": "0.75rem",
-                        "xl": "1rem",
-                        "2xl": "1.5rem"
-                    },
-                },
-            },
-        }
-    </script>
-    <style>
-        body {
-            font-family: 'Space Grotesk', sans-serif;
-        }
+<nav class="phase-nav -mx-4 px-4 py-2 mb-3" aria-label="Form sections">
+  <div class="seg" role="tablist">
+    <input type="radio" name="phase" id="ph-auto" value="auto" checked><label for="ph-auto">Auto</label>
+    <input type="radio" name="phase" id="ph-tele" value="tele"><label for="ph-tele">Teleop</label>
+    <input type="radio" name="phase" id="ph-end" value="end"><label for="ph-end">End</label>
+  </div>
+</nav>
 
-        /* Custom scrollbar for dark mode feeling */
-        ::-webkit-scrollbar {
-            width: 8px;
-        }
+<div class="grid gap-4 lg:grid-cols-2 xl:grid-cols-[1.15fr_1fr]">
+  <!-- AUTO -->
+  <section class="phase panel panel-pad grid gap-4 content-start lg:row-span-2" data-phase="auto" aria-labelledby="auto-h">
+    <div class="flex items-center justify-between"><h3 id="auto-h" class="font-display font-bold text-2xl">Autonomous</h3><span class="chip">first 20 s</span></div>
 
-        ::-webkit-scrollbar-track {
-            background: #101823;
-        }
-
-        ::-webkit-scrollbar-thumb {
-            background: #223249;
-            border-radius: 4px;
-        }
-
-        ::-webkit-scrollbar-thumb:hover {
-            background: #314868;
-        }
-
-        .stepper-btn {
-            transition: all 0.2s ease;
-        }
-
-        .stepper-btn:active {
-            transform: scale(0.95);
-        }
-
-        /* Hide number input arrows */
-        input[type=number]::-webkit-inner-spin-button,
-        input[type=number]::-webkit-outer-spin-button {
-            -webkit-appearance: none;
-            appearance: none;
-            margin: 0;
-        }
-
-        input[type=number] {
-            -moz-appearance: textfield;
-            appearance: textfield;
-        }
-    </style>
-</head>
-
-<body
-    class="bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 min-h-screen flex flex-col font-display">
-    <!-- Header -->
-    <header
-        class="flex items-center justify-between whitespace-nowrap border-b border-solid border-slate-200 dark:border-[#223249] px-6 py-4 bg-white dark:bg-[#101823] sticky top-0 z-50">
-        <a href="/events" class="flex items-center gap-4 hover:opacity-80 transition-opacity">
-            <div class="size-8 text-primary">
-                <svg fill="none" viewbox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-                    <path
-                        d="M42.4379 44C42.4379 44 36.0744 33.9038 41.1692 24C46.8624 12.9336 42.2078 4 42.2078 4L7.01134 4C7.01134 4 11.6577 12.932 5.96912 23.9969C0.876273 33.9029 7.27094 44 7.27094 44L42.4379 44Z"
-                        fill="currentColor"></path>
-                </svg>
-            </div>
-            <div>
-                <h2 class="text-slate-900 dark:text-white text-xl font-bold leading-tight tracking-tight">FRC Scouting
-                    App
-                </h2>
-                <p class="text-slate-500 dark:text-slate-400 text-xs font-medium">Scouting App v2.4</p>
-            </div>
-        </a>
-        <div class="hidden md:flex flex-1 justify-center">
-            <div
-                class="flex items-center gap-6 bg-slate-100 dark:bg-[#1e293b] px-6 py-2 rounded-full border border-slate-200 dark:border-slate-700">
-                <div class="flex flex-col items-center">
-                    <span
-                        class="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">Match</span>
-                    <span class="text-lg font-bold text-primary">{{ assignment.match_key.split('_')[-1].upper() if assignment and assignment.match_key else 'MATCH' }}</span>
-                </div>
-                <div class="h-8 w-px bg-slate-300 dark:bg-slate-600"></div>
-                <div class="flex flex-col items-center">
-                    <span
-                        class="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">Team</span>
-                    <span class="text-lg font-bold text-white">{{ assignment.team_key.replace('frc','') if assignment
-                        else '0000' }}</span>
-                </div>
-                <div class="h-8 w-px bg-slate-300 dark:bg-slate-600"></div>
-                <div class="flex flex-col items-center">
-                    <span
-                        class="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">Scouter</span>
-                    <span class="text-lg font-bold text-emerald-400">{{ user.name.split()[0] if user else 'Scout'
-                        }}</span>
-                </div>
-            </div>
+    <div>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div class="seg !inline-grid" role="radiogroup" aria-label="Field tool">
+          <input type="radio" name="tool" id="tool-start" value="start" checked><label for="tool-start" class="px-3"><span class="material-symbols-outlined text-[20px] mr-1">smart_toy</span>Start</label>
+          <input type="radio" name="tool" id="tool-path" value="path"><label for="tool-path" class="px-3"><span class="material-symbols-outlined text-[20px] mr-1">gesture</span>Path</label>
         </div>
-        <div class="flex gap-3">
-            <button onclick="exportToQR()"
-                class="flex items-center justify-center gap-2 px-4 rounded-lg h-10 bg-primary/10 text-primary hover:bg-primary hover:text-white transition-all font-bold text-sm">
-                <span class="material-symbols-outlined text-[18px]">qr_code_2</span>
-                <span class="hidden sm:inline">QR Sync</span>
-            </button>
-            <a href="/profile/edit" class="relative block hover:scale-105 transition-transform cursor-pointer">
-                <div class="size-10 rounded-full bg-slate-200 dark:bg-slate-800 border-2 border-primary/50 overflow-hidden bg-cover bg-center"
-                    data-alt="Circular profile picture of user {{ user.name }}"
-                    style="background-image: url('{{ user.profile_picture or '/static/images/default_avatar.svg' }}')">
-                </div>
-                <div class="absolute bottom-0 right-0 size-3 bg-green-500 border-2 border-background-dark rounded-full">
-                </div>
-            </a>
+        <div class="flex items-center gap-1" id="swatches" role="group" aria-label="Path color">
+          <button type="button" class="swatch" style="background:#F2C230" data-color="#F2C230" aria-pressed="true" aria-label="Yellow"></button>
+          <button type="button" class="swatch" style="background:#3E8BFF" data-color="#3E8BFF" aria-pressed="false" aria-label="Blue"></button>
+          <button type="button" class="swatch" style="background:#E5484D" data-color="#E5484D" aria-pressed="false" aria-label="Red"></button>
+          <button type="button" class="swatch" style="background:#30C48D" data-color="#30C48D" aria-pressed="false" aria-label="Green"></button>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" id="undo" aria-label="Undo last line"><span class="material-symbols-outlined">undo</span></button>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" id="clear" aria-label="Clear field"><span class="material-symbols-outlined">delete</span></button>
         </div>
-    </header>
-    <!-- Mobile Match Info (Visible only on small screens) -->
-    <div class="md:hidden flex justify-between px-4 py-3 bg-[#1e293b] border-b border-[#223249]">
-        <span class="font-bold text-white">M# {{ assignment.match_key.split('_')[-1].upper() if assignment and assignment.match_key else 'TEST' }}</span>
-        <span class="font-bold text-primary">T# {{ assignment.team_key.replace('frc','') if assignment else '0000'
-            }}</span>
-        <span class="font-medium text-slate-400">{{ user.name.split()[0] if user else 'Scout' }}</span>
+      </div>
+      <div class="field-wrap" id="field">
+        <img src="/shared_assets/auto_field_new.png" alt="">
+        <canvas id="field-canvas" aria-label="Field: tap to place the robot start, then draw its autonomous path"></canvas>
+      </div>
+      <p class="text-sm text-muted mt-1" id="field-hint">Tap where the robot starts. Then switch to Path and draw where it drives.</p>
     </div>
-    <!-- Main Content Grid -->
-    <main class="flex-grow p-4 md:p-6 lg:p-8 max-w-[1600px] mx-auto w-full">
-        <form class="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
-            <!-- COLUMN 1: AUTONOMOUS -->
-            <section class="flex flex-col gap-4">
-                <div class="flex items-center gap-2 mb-2">
-                    <span class="material-symbols-outlined text-primary">smart_toy</span>
-                    <h2 class="text-2xl font-bold tracking-tight text-white uppercase">Autonomous</h2>
-                </div>
-                <div
-                    class="bg-white dark:bg-[#1e293b] rounded-xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col gap-6">
 
-                    <!-- Starting Position -->
-                    <div>
-                        <label
-                            class="block text-sm font-medium text-slate-500 dark:text-slate-400 mb-3 uppercase tracking-wider">Starting
-                            Position</label>
-                        <div class="grid grid-cols-3 gap-2">
-                            <label class="cursor-pointer">
-                                <input class="peer sr-only" name="startingPosition" type="radio" value="Left" />
-                                <div
-                                    class="text-center py-2 text-sm md:text-base font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] peer-checked:bg-primary/10 peer-checked:border-primary peer-checked:text-primary transition-all">
-                                    Left</div>
-                            </label>
-                            <label class="cursor-pointer">
-                                <input class="peer sr-only" name="startingPosition" type="radio" value="Center"
-                                    checked />
-                                <div
-                                    class="text-center py-2 text-sm md:text-base font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] peer-checked:bg-primary/10 peer-checked:border-primary peer-checked:text-primary transition-all">
-                                    Center</div>
-                            </label>
-                            <label class="cursor-pointer">
-                                <input class="peer sr-only" name="startingPosition" type="radio" value="Right" />
-                                <div
-                                    class="text-center py-2 text-sm md:text-base font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] peer-checked:bg-primary/10 peer-checked:border-primary peer-checked:text-primary transition-all">
-                                    Right</div>
-                            </label>
-                        </div>
-                    </div>
-
-                    <div class="h-px bg-slate-200 dark:bg-slate-700 my-1"></div>
-
-                    <!-- Ball Tracking Steppers -->
-                    <div class="space-y-6">
-                        <!-- Starting Balls -->
-                        <div class="flex flex-col gap-2">
-                            <label class="text-sm font-bold text-slate-700 dark:text-white">Starting Internal
-                                Balls</label>
-                            <div class="flex items-center w-full bg-slate-900/40 rounded-2xl border border-slate-700/50 p-1 group transition-all hover:border-primary/20">
-                                <button
-                                    class="stepper-btn h-11 px-3 text-red-500 font-bold hover:bg-red-500/10 rounded-xl transition-all"
-                                    type="button" data-field="auto_start_balls" data-action="minus8">
-                                    -8
-                                </button>
-                                <button
-                                    class="stepper-btn h-11 w-10 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700/50 rounded-xl transition-all"
-                                    type="button" data-field="auto_start_balls" data-action="minus">
-                                    <span class="material-symbols-outlined text-lg">remove</span>
-                                </button>
-                                <input type="number" id="val-auto_start_balls" value="0" min="0" max="8"
-                                    class="flex-1 min-w-0 bg-transparent h-11 border-none text-center text-2xl font-bold font-mono text-white focus:ring-0 outline-none" />
-                                <button
-                                    class="stepper-btn h-11 w-10 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700/50 rounded-xl transition-all"
-                                    type="button" data-field="auto_start_balls" data-action="plus">
-                                    <span class="material-symbols-outlined text-lg">add</span>
-                                </button>
-                                <button
-                                    class="stepper-btn h-11 px-3 text-primary font-bold hover:bg-primary/10 rounded-xl transition-all"
-                                    type="button" data-field="auto_start_balls" data-action="plus8">
-                                    +8
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- Total Shot -->
-                        <div class="flex flex-col gap-2">
-                            <label class="text-sm font-bold text-slate-700 dark:text-white">Total Balls Shot</label>
-                            <div class="flex items-center w-full bg-slate-900/40 rounded-2xl border border-slate-700/50 p-1 group transition-all hover:border-primary/20">
-                                <button
-                                    class="stepper-btn h-11 px-3 text-red-500 font-bold hover:bg-red-500/10 rounded-xl transition-all"
-                                    type="button" data-field="auto_balls_shot" data-action="minus20">
-                                    -20
-                                </button>
-                                <button
-                                    class="stepper-btn h-11 w-10 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700/50 rounded-xl transition-all"
-                                    type="button" data-field="auto_balls_shot" data-action="minus">
-                                    <span class="material-symbols-outlined text-lg">remove</span>
-                                </button>
-                                <input type="number" id="val-auto_balls_shot" value="0" min="0"
-                                    class="flex-1 min-w-0 bg-transparent h-11 border-none text-center text-2xl font-bold font-mono text-white focus:ring-0 outline-none" />
-                                <button
-                                    class="stepper-btn h-11 w-10 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700/50 rounded-xl transition-all"
-                                    type="button" data-field="auto_balls_shot" data-action="plus">
-                                    <span class="material-symbols-outlined text-lg">add</span>
-                                </button>
-                                <button
-                                    class="stepper-btn h-11 px-3 text-primary font-bold hover:bg-primary/10 rounded-xl transition-all"
-                                    type="button" data-field="auto_balls_shot" data-action="plus20">
-                                    +20
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- Balls Scored -->
-                        <div class="flex flex-col gap-2">
-                            <label class="text-sm font-bold text-slate-700 dark:text-white">Balls Scored</label>
-                            <div class="flex items-center w-full bg-slate-900/40 rounded-2xl border border-slate-700/50 p-1 group transition-all hover:border-primary/20">
-                                <button
-                                    class="stepper-btn h-11 px-3 text-red-500 font-bold hover:bg-red-500/10 rounded-xl transition-all"
-                                    type="button" data-field="auto_balls_scored" data-action="minus20">
-                                    -20
-                                </button>
-                                <button
-                                    class="stepper-btn h-11 w-10 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700/50 rounded-xl transition-all"
-                                    type="button" data-field="auto_balls_scored" data-action="minus">
-                                    <span class="material-symbols-outlined text-lg">remove</span>
-                                </button>
-                                <input type="number" id="val-auto_balls_scored" value="0" min="0"
-                                    class="flex-1 min-w-0 bg-transparent h-11 border-none text-center text-2xl font-bold font-mono text-white focus:ring-0 outline-none" />
-                                <button
-                                    class="stepper-btn h-11 w-10 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700/50 rounded-xl transition-all"
-                                    type="button" data-field="auto_balls_scored" data-action="plus">
-                                    <span class="material-symbols-outlined text-lg">add</span>
-                                </button>
-                                <button
-                                    class="stepper-btn h-11 px-3 text-primary font-bold hover:bg-primary/10 rounded-xl transition-all"
-                                    type="button" data-field="auto_balls_scored" data-action="plus20">
-                                    +20
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="h-px bg-slate-200 dark:bg-slate-700 my-1"></div>
-
-                    <!-- Auto Climb -->
-                    <div>
-                        <label
-                            class="block text-sm font-medium text-slate-500 dark:text-slate-400 mb-3 uppercase tracking-wider">Level
-                            Climb Auto</label>
-                        <div class="grid grid-cols-2 gap-2">
-                            <label class="cursor-pointer">
-                                <input class="peer sr-only" name="autoClimb" type="radio" value="None" checked />
-                                <div
-                                    class="text-center py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] peer-checked:bg-primary/10 peer-checked:border-primary peer-checked:text-primary transition-all">
-                                    None</div>
-                            </label>
-                            <label class="cursor-pointer">
-                                <input class="peer sr-only" name="autoClimb" type="radio" value="L1" />
-                                <div
-                                    class="text-center py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] peer-checked:bg-primary/10 peer-checked:border-primary peer-checked:text-primary transition-all">
-                                    L1</div>
-                            </label>
-                            <label class="cursor-pointer">
-                                <input class="peer sr-only" name="autoClimb" type="radio" value="L2" />
-                                <div
-                                    class="text-center py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] peer-checked:bg-primary/10 peer-checked:border-primary peer-checked:text-primary transition-all">
-                                    L2</div>
-                            </label>
-                            <label class="cursor-pointer">
-                                <input class="peer sr-only" name="autoClimb" type="radio" value="L3" />
-                                <div
-                                    class="text-center py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] peer-checked:bg-primary/10 peer-checked:border-primary peer-checked:text-primary transition-all">
-                                    L3</div>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- COLUMN 2: TELEOP / MATCH -->
-            <section class="flex flex-col gap-4">
-                <div class="flex items-center gap-2 mb-2">
-                    <span class="material-symbols-outlined text-primary">sports_esports</span>
-                    <h2 class="text-2xl font-bold tracking-tight text-white uppercase">Teleop / Match</h2>
-                </div>
-                <div
-                    class="bg-white dark:bg-[#1e293b] rounded-xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col gap-6 h-full">
-                    <!-- Technical Performance (Sliders) -->
-                    <div class="space-y-8">
-                        <!-- Intake Speed Slider -->
-                        <div class="flex flex-col gap-3">
-                            <div class="flex justify-between items-center">
-                                <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">Intake
-                                    Speed</label>
-                                <span class="text-lg font-bold text-primary" id="val-intake-speed">3</span>
-                            </div>
-                            <input type="range" name="intake_speed" min="1" max="5" value="3"
-                                class="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-primary"
-                                oninput="document.getElementById('val-intake-speed').innerText = this.value">
-                            <div class="flex justify-between text-[10px] text-slate-400 uppercase font-bold px-1">
-                                <span>Slow</span>
-                                <span>Fast</span>
-                            </div>
-                        </div>
-
-                        <!-- Shooter Accuracy Slider -->
-                        <div class="flex flex-col gap-3">
-                            <div class="flex justify-between items-center">
-                                <label class="text-xs font-bold text-slate-500 uppercase tracking-wider">Shooter
-                                    Accuracy</label>
-                                <span class="text-lg font-bold text-primary" id="val-shooter-accuracy">3</span>
-                            </div>
-                            <input type="range" name="shooter_accuracy" min="1" max="5" value="3"
-                                class="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-primary"
-                                oninput="document.getElementById('val-shooter-accuracy').innerText = this.value">
-                            <div class="flex justify-between text-[10px] text-slate-400 uppercase font-bold px-1">
-                                <span>Inaccurate</span>
-                                <span>Accurate</span>
-                            </div>
-                        </div>
-
-                        <!-- Obstacles / Mobility -->
-                        <div class="pt-2">
-                            <label
-                                class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4 block">Obstacles /
-                                Mobility</label>
-                            <div class="grid grid-cols-2 gap-3">
-                                <label
-                                    class="flex items-center p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823]/50 cursor-pointer hover:border-primary/50 transition-colors group">
-                                    <input type="checkbox" name="passes_bump"
-                                        class="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-primary focus:ring-primary bg-transparent" />
-                                    <span class="ml-3 font-bold text-xs text-slate-700 dark:text-slate-200">Passes
-                                        Bump</span>
-                                </label>
-                                <label
-                                    class="flex items-center p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823]/50 cursor-pointer hover:border-primary/50 transition-colors group">
-                                    <input type="checkbox" name="passes_trench"
-                                        class="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-primary focus:ring-primary bg-transparent" />
-                                    <span class="ml-3 font-bold text-xs text-slate-700 dark:text-slate-200">Passes
-                                        Trench</span>
-                                </label>
-                            </div>
-                        </div>
-
-                        <!-- Teleop Balls Shot -->
-                        <div class="flex flex-col gap-2 pt-2">
-                            <label class="text-sm font-bold text-slate-700 dark:text-white">Total Balls Shot (Teleop)</label>
-                            <div class="flex items-center w-full bg-slate-900/40 rounded-2xl border border-slate-700/50 p-1 group transition-all hover:border-primary/20">
-                                <button
-                                    class="stepper-btn h-14 px-4 text-red-500 font-bold hover:bg-red-500/10 rounded-xl transition-all"
-                                    type="button" data-field="teleop_balls_shot" data-action="minus20">
-                                    -20
-                                </button>
-                                <button
-                                    class="stepper-btn h-14 w-12 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700/50 rounded-xl transition-all"
-                                    type="button" data-field="teleop_balls_shot" data-action="minus">
-                                    <span class="material-symbols-outlined text-xl">remove</span>
-                                </button>
-                                <input type="number" id="val-teleop_balls_shot" value="0" min="0"
-                                    class="flex-1 min-w-0 bg-transparent h-14 border-none text-center text-3xl font-bold font-mono text-primary focus:ring-0 outline-none" />
-                                <button
-                                    class="stepper-btn h-14 w-12 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700/50 rounded-xl transition-all"
-                                    type="button" data-field="teleop_balls_shot" data-action="plus">
-                                    <span class="material-symbols-outlined text-xl">add</span>
-                                </button>
-                                <button
-                                    class="stepper-btn h-14 px-4 text-primary font-bold hover:bg-primary/10 rounded-xl transition-all"
-                                    type="button" data-field="teleop_balls_shot" data-action="plus20">
-                                    +20
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- COLUMN 3: ENDGAME & SUMMARY -->
-            <section class="flex flex-col gap-4">
-                <div class="flex items-center gap-2 mb-2">
-                    <span class="material-symbols-outlined text-primary">flag</span>
-                    <h2 class="text-2xl font-bold tracking-tight text-white uppercase">Endgame</h2>
-                </div>
-                <div
-                    class="bg-white dark:bg-[#1e293b] rounded-xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col gap-6">
-                    <!-- Note: Starting Position is now recorded interactively on the Auto Trajectory Map -->
-                    <!-- Climb Status -->
-                    <div>
-                        <label
-                            class="block text-sm font-medium text-slate-500 dark:text-slate-400 mb-3 uppercase tracking-wider">Level
-                            Climb Endgame</label>
-                        <div class="flex flex-col gap-2">
-                            <label
-                                class="relative flex items-center p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] cursor-pointer hover:bg-slate-100 dark:hover:bg-[#223249] transition-all has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary">
-                                <input class="sr-only" name="endgameClimb" type="radio" value="None" checked />
-                                <span class="material-symbols-outlined text-slate-400 mr-3">close</span>
-                                <span class="font-bold text-sm text-slate-700 dark:text-slate-200">None / Failed</span>
-                            </label>
-                            <label
-                                class="relative flex items-center p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] cursor-pointer hover:bg-slate-100 dark:hover:bg-[#223249] transition-all has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary">
-                                <input class="sr-only" name="endgameClimb" type="radio" value="L1" />
-                                <span class="material-symbols-outlined text-yellow-500 mr-3">filter_1</span>
-                                <span class="font-bold text-sm text-slate-700 dark:text-slate-200">L1</span>
-                            </label>
-                            <label
-                                class="relative flex items-center p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] cursor-pointer hover:bg-slate-100 dark:hover:bg-[#223249] transition-all has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary">
-                                <input class="sr-only" name="endgameClimb" type="radio" value="L2" />
-                                <span class="material-symbols-outlined text-orange-500 mr-3">filter_2</span>
-                                <span class="font-bold text-sm text-slate-700 dark:text-slate-200">L2</span>
-                            </label>
-                            <label
-                                class="relative flex items-center p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101823] cursor-pointer hover:bg-slate-100 dark:hover:bg-[#223249] transition-all has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary">
-                                <input class="sr-only" name="endgameClimb" type="radio" value="L3" />
-                                <span class="material-symbols-outlined text-red-500 mr-3">filter_3</span>
-                                <span class="font-bold text-sm text-slate-700 dark:text-slate-200">L3</span>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Footer Area (Notes & Submit) -->
-                <div
-                    class="bg-white dark:bg-[#1e293b] rounded-xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col gap-4 mt-auto">
-                    <div>
-                        <span class="text-xs font-bold text-slate-500 uppercase mb-2 block">Additional Notes</span>
-                        <textarea id="notesBoard"
-                            class="w-full h-24 rounded-lg bg-slate-50 dark:bg-[#101823] border-slate-200 dark:border-slate-700 text-sm p-3 focus:ring-primary focus:border-primary resize-none dark:text-white dark:placeholder-slate-500"
-                            placeholder="Observations on shots, defense, or breakdowns..."></textarea>
-                    </div>
-                    <div class="flex flex-col sm:flex-row gap-3">
-                        <button onclick="exportToJSON()"
-                            class="flex-1 h-12 rounded-xl border border-primary/30 bg-primary/5 text-primary font-bold hover:bg-primary/10 transition-all flex items-center justify-center gap-2"
-                            type="button">
-                            <span class="material-symbols-outlined">download</span>
-                            Export JSON
-                        </button>
-                        <button
-                            class="flex-[2] h-12 bg-primary hover:bg-blue-600 text-white font-bold rounded-lg shadow-lg shadow-primary/25 flex items-center justify-center gap-2 transition-all transform hover:translate-y-[-1px]"
-                            type="submit">
-                            <span class="material-symbols-outlined">send</span>
-                            Submit Match Data
-                        </button>
-                    </div>
-                </div>
-            </section>
-
-            <!-- AUTO TRAJECTORY MAP -->
-            <section class="lg:col-span-3 flex flex-col gap-4 mt-2 mb-6">
-                <div class="flex items-center gap-2 mb-2">
-                    <span class="material-symbols-outlined text-primary">route</span>
-                    <h2 class="text-2xl font-bold tracking-tight text-white uppercase">Auto Trajectory Map</h2>
-                    <p class="text-xs text-slate-400 ml-2 hidden sm:block">Trace the robot's starting position and
-                        autonomous path.</p>
-                </div>
-                <div
-                    class="bg-white dark:bg-[#1e293b] rounded-xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col gap-4">
-                    <!-- Toolbox -->
-                    <div class="flex flex-wrap gap-4 items-center justify-between">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <button type="button"
-                                class="color-btn size-8 rounded-full bg-red-500 ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#1e293b] ring-transparent focus:ring-red-500 transition-colors"
-                                data-color="#ef4444"></button>
-                            <button type="button"
-                                class="color-btn size-8 rounded-full bg-blue-500 ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#1e293b] ring-transparent focus:ring-blue-500 transition-colors"
-                                style="border-color: white;" data-color="#3b82f6"></button>
-                            <button type="button"
-                                class="color-btn size-8 rounded-full bg-green-500 ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#1e293b] ring-transparent focus:ring-green-500 transition-colors"
-                                data-color="#22c55e"></button>
-                            <button type="button"
-                                class="color-btn size-8 rounded-full bg-slate-900 border border-slate-700 ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#1e293b] ring-transparent focus:ring-slate-900 transition-colors"
-                                data-color="#0f172a"></button>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <button type="button" id="undo-btn"
-                                class="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#101823] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#223249] transition-colors font-bold text-sm">
-                                <span class="material-symbols-outlined">undo</span> <span
-                                    class="hidden sm:inline">Undo</span>
-                            </button>
-                            <button type="button" id="clear-btn"
-                                class="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors font-bold text-sm">
-                                <span class="material-symbols-outlined text-lg">delete</span> <span
-                                    class="hidden sm:inline">Clear</span>
-                            </button>
-                        </div>
-                    </div>
-                    <!-- Canvas Area -->
-                    <div id="canvas-container"
-                        class="relative w-full aspect-[2/1] bg-slate-100 dark:bg-[#101823] rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700"
-                        style="touch-action: none;">
-                        <img src="/shared_assets/auto_field_new.png"
-                            class="absolute inset-0 w-full h-full object-contain pointer-events-none opacity-80 dark:opacity-70"
-                            alt="Auto Field Map" />
-                        <!-- Strategy Canvas -->
-                        <canvas id="strategyCanvas" class="absolute inset-0 w-full h-full cursor-crosshair"></canvas>
-
-                        <!-- Draggable Robot Icon -->
-                        <div id="robot-start-icon" title="Drag to set Starting Position"
-                            class="absolute z-10 flex items-center justify-center size-8 bg-blue-500/20 border-2 border-blue-500 rounded cursor-grab active:cursor-grabbing shadow-lg backdrop-blur-sm touch-none"
-                            style="left: 50%; top: 50%; transform: translate(-50%, -50%);">
-                            <span class="material-symbols-outlined text-blue-500 font-bold"
-                                style="font-size: 20px;">smart_toy</span>
-                        </div>
-                    </div>
-                </div>
-            </section>
-        </form>
-    </main>
-
-    <footer
-        class="h-10 border-t border-slate-200 dark:border-slate-800 bg-background-light dark:bg-slate-950 flex items-center px-6 justify-center shrink-0 mt-auto">
-        <p class="text-xs text-slate-500 font-medium">© Nayl Lahlou, Team 6622 FRC-Scouting-App</p>
-    </footer>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            const state = {
-                auto_start_balls: 0,
-                auto_balls_shot: 0,
-                auto_balls_scored: 0,
-                teleop_balls_shot: 0
-            };
-
-            // Setup Steppers
-            const updateStepperStyle = (field) => {
-                const input = document.getElementById(`val-${field}`);
-                if (state[field] > 0) {
-                    input.classList.remove('text-slate-500', 'dark:text-slate-400');
-                    if (field !== 'teleop_balls_shot') input.classList.add('text-primary');
-                } else {
-                    input.classList.add('text-slate-500', 'dark:text-slate-400');
-                    if (field !== 'teleop_balls_shot') input.classList.remove('text-primary');
-                }
-            };
-
-            document.querySelectorAll('.stepper-btn').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    const field = btn.getAttribute('data-field');
-                    const action = btn.getAttribute('data-action');
-                    const input = document.getElementById(`val-${field}`);
-
-                    if (action === 'plus') state[field]++;
-                    else if (action === 'plus20') state[field] += 20;
-                    else if (action === 'plus8') state[field] += 8;
-                    else if (action === 'minus' && state[field] > 0) state[field]--;
-                    else if (action === 'minus20' && state[field] > 0) state[field] = Math.max(0, state[field] - 20);
-                    else if (action === 'minus8' && state[field] > 0) state[field] = Math.max(0, state[field] - 8);
-
-                    if (field === 'auto_start_balls' && state[field] > 8) state[field] = 8;
-
-                    input.value = state[field];
-                    updateStepperStyle(field);
-                });
-            });
-
-            // Handle manual input
-            ['auto_start_balls', 'auto_balls_shot', 'auto_balls_scored', 'teleop_balls_shot'].forEach(field => {
-                const input = document.getElementById(`val-${field}`);
-                input.addEventListener('input', (e) => {
-                    let val = parseInt(e.target.value) || 0;
-                    if (val < 0) val = 0;
-                    if (field === 'auto_start_balls' && val > 8) val = 8;
-                    state[field] = val;
-                    input.value = val;
-                    updateStepperStyle(field);
-                });
-            });
-
-            // Robot Start Icon Dragging Logic
-            const robotIcon = document.getElementById('robot-start-icon');
-            const canvasContainer = document.getElementById('canvas-container');
-            let isDraggingRobot = false;
-            window.robotMoved = false;
-
-            function moveIcon(clientX, clientY) {
-                const rect = canvasContainer.getBoundingClientRect();
-                let x = clientX - rect.left;
-                let y = clientY - rect.top;
-
-                x = Math.max(0, Math.min(x, rect.width));
-                y = Math.max(0, Math.min(y, rect.height));
-
-                robotIcon.style.left = `${(x / rect.width) * 100}%`;
-                robotIcon.style.top = `${(y / rect.height) * 100}%`;
-                window.robotMoved = true;
-            }
-
-            robotIcon.addEventListener('mousedown', (e) => {
-                isDraggingRobot = true;
-                robotIcon.classList.add('scale-110');
-            });
-
-            robotIcon.addEventListener('touchstart', (e) => {
-                isDraggingRobot = true;
-                robotIcon.classList.add('scale-110');
-                if (e.cancelable) e.preventDefault();
-            }, { passive: false });
-
-            window.addEventListener('mousemove', (e) => {
-                if (isDraggingRobot) moveIcon(e.clientX, e.clientY);
-            });
-            window.addEventListener('touchmove', (e) => {
-                if (isDraggingRobot && e.touches.length > 0) moveIcon(e.touches[0].clientX, e.touches[0].clientY);
-            }, { passive: false });
-
-            window.addEventListener('mouseup', () => {
-                isDraggingRobot = false;
-                robotIcon.classList.remove('scale-110');
-            });
-            window.addEventListener('touchend', () => {
-                isDraggingRobot = false;
-                robotIcon.classList.remove('scale-110');
-            });
-
-            // Handle Form Submit
-            const form = document.querySelector('form');
-            form.addEventListener('submit', async (e) => {
-                e.preventDefault();
-
-                const submitBtn = form.querySelector('button[type="submit"]');
-                const originalText = submitBtn.innerHTML;
-                submitBtn.innerHTML = '<span class="material-symbols-outlined animate-spin">autorenew</span> Saving...';
-                submitBtn.disabled = true;
-
-                // Get relative positioning
-                const canvasContainer = document.getElementById('canvas-container');
-                const rcElt = canvasContainer.getBoundingClientRect();
-                const iconElt = document.getElementById('robot-start-icon');
-                const iElt = iconElt.getBoundingClientRect();
-                // Normalized coordinates 0.0 -> 1.0 based on container width/height
-                const startX = ((iElt.left - rcElt.left) + (iElt.width / 2)) / rcElt.width;
-                const startY = ((iElt.top - rcElt.top) + (iElt.height / 2)) / rcElt.height;
-
-                // Ensure paths array has normalized coordinates as well for DB persistence 
-                // We keep paths as is, since they are drawn via getCoordinates, which is offset from canvas.
-                // We normalize coords before saving.
-                const cw = canvasContainer.clientWidth;
-                const ch = canvasContainer.clientHeight;
-                const normalizedPaths = paths.map(path => ({
-                    color: path.color,
-                    points: path.points.map(pt => ({
-                        x: pt.x / cw,
-                        y: pt.y / ch
-                    }))
-                }));
-
-                const payload = {
-                    assignment_id: '{{ assignment.id if assignment else "" }}',
-                    starting_position: { x: startX, y: startY },
-                    auto_trajectory: normalizedPaths,
-                    auto_start_balls: state.auto_start_balls,
-                    auto_balls_shot: state.auto_balls_shot,
-                    auto_balls_scored: state.auto_balls_scored,
-                    auto_climb: document.querySelector('input[name="autoClimb"]:checked')?.value || 'None',
-                    teleop_intake_speed: parseInt(document.querySelector('input[name="intake_speed"]').value),
-                    teleop_shooter_accuracy: parseInt(document.querySelector('input[name="shooter_accuracy"]').value),
-                    teleop_balls_shot: state.teleop_balls_shot,
-                    passes_bump: document.querySelector('input[name="passes_bump"]').checked,
-                    passes_trench: document.querySelector('input[name="passes_trench"]').checked,
-                    endgame_climb: document.querySelector('input[name="endgameClimb"]:checked')?.value || 'None',
-                    notes: document.getElementById('notesBoard').value
-                };
-
-                try {
-                    const res = await window.apiFetch('/api/submit-match-scout', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-
-                    const data = await res.json();
-
-                    if (res.ok) {
-                        if (window.canvasHasDrawn || window.robotMoved) {
-                            if (data.match_id) {
-                                try {
-                                    submitBtn.innerHTML = '<span class="material-symbols-outlined animate-spin">autorenew</span> Saving Canvas...';
-
-                                    // Make sure the robot icon is burned into the canvas before saving!
-                                    const canvasElt = document.getElementById('strategyCanvas');
-                                    const ctx = canvasElt.getContext('2d');
-                                    const containerRect = document.getElementById('canvas-container').getBoundingClientRect();
-                                    const iconElt = document.getElementById('robot-start-icon');
-                                    const iconRect = iconElt.getBoundingClientRect();
-
-                                    // calculate relative center coordinate of the draggable icon
-                                    const rx = (iconRect.left - containerRect.left + iconRect.width / 2);
-                                    const ry = (iconRect.top - containerRect.top + iconRect.height / 2);
-
-                                    // Scale to internal canvas resolution
-                                    const scaleX = canvasElt.width / containerRect.width;
-                                    const scaleY = canvasElt.height / containerRect.height;
-
-                                    ctx.fillStyle = 'rgba(59, 130, 246, 0.5)';
-                                    ctx.fillRect((rx * scaleX) - 15, (ry * scaleY) - 15, 30, 30);
-                                    ctx.lineWidth = 3;
-                                    ctx.strokeStyle = '#3b82f6';
-                                    ctx.strokeRect((rx * scaleX) - 15, (ry * scaleY) - 15, 30, 30);
-
-                                    const uploadRes = await window.apiFetch('/api/match-scout/upload-strategy', {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({
-                                            match_id: data.match_id,
-                                            image_data: canvasElt.toDataURL('image/png')
-                                        })
-                                    });
-                                    if (!uploadRes.ok) {
-                                        console.error('Failed to upload strategy canvas');
-                                    }
-                                } catch (err) {
-                                    console.error('Error saving strategy canvas:', err);
-                                }
-                            }
-                        }
-
-                        submitBtn.innerHTML = '<span class="material-symbols-outlined">check_circle</span> Saved!';
-                        submitBtn.classList.replace('bg-primary', 'bg-green-500');
-                        setTimeout(() => window.location.href = '/', 1000);
-                    } else {
-                        alert(data.error || 'Failed to submit match');
-                        submitBtn.innerHTML = originalText;
-                        submitBtn.disabled = false;
-                    }
-                } catch (e) {
-                    alert('Network error. Please try again.');
-                    submitBtn.innerHTML = originalText;
-                    submitBtn.disabled = false;
-                }
-            });
-
-            window.exportToJSON = function () {
-                const data = {
-                    metadata: {
-                        assignment_id: '{{ assignment.id if assignment else "" }}',
-                        match_key: '{{ assignment.match_key if assignment else "TEST_MATCH" }}',
-                        team_key: '{{ assignment.team_key if assignment else "frc0000" }}',
-                        scouter_id: parseInt("{{ session.user_id or 0 }}"),
-                        exported_at: new Date().toISOString()
-                    },
-                    autonomous: {
-                        start_balls: state.auto_start_balls,
-                        balls_shot: state.auto_balls_shot,
-                        balls_scored: state.auto_balls_scored,
-                        climb: document.querySelector('input[name="autoClimb"]:checked')?.value || 'None'
-                    },
-                    teleop: {
-                        intake_speed: parseInt(document.querySelector('input[name="intake_speed"]').value),
-                        shooter_accuracy: parseInt(document.querySelector('input[name="shooter_accuracy"]').value),
-                        balls_shot: state.teleop_balls_shot,
-                        passes_bump: document.querySelector('input[name="passes_bump"]').checked,
-                        passes_trench: document.querySelector('input[name="passes_trench"]').checked
-                    },
-                    endgame: {
-                        climb: document.querySelector('input[name="endgameClimb"]:checked')?.value || 'None'
-                    },
-                    notes: document.getElementById('notesBoard').value
-                };
-                const jsonString = JSON.stringify(data, null, 4);
-                const blob = new Blob([jsonString], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                const matchName = data.metadata.match_key.split('_')[1] || 'match';
-                a.download = `match_scout_${matchName}_${data.metadata.team_key}_${new Date().getTime()}.json`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                // QR cleanup
-                URL.revokeObjectURL(url);
-            };
-
-            // QR Code Export
-            window.exportToQR = function () {
-                // Determine starting position before export
-                const cContainer = document.getElementById('canvas-container');
-                const crect = cContainer.getBoundingClientRect();
-                const icNode = document.getElementById('robot-start-icon');
-                const irect = icNode.getBoundingClientRect();
-                const sX = (((irect.left - crect.left) + (irect.width / 2)) / crect.width).toFixed(2);
-                const sY = (((irect.top - crect.top) + (irect.height / 2)) / crect.height).toFixed(2);
-
-                const data = {
-                    v: "2.5", // version
-                    m: String('{{ assignment.match_key if assignment else "0000_qm0" }}'),
-                    t: String('{{ assignment.team_key if assignment else "frc0000" }}'),
-                    s: parseInt("{{ session.user_id or 0 }}"),
-                    a: [[sX, sY], state.auto_start_balls, state.auto_balls_shot, state.auto_balls_scored, document.querySelector('input[name="autoClimb"]:checked')?.value || 'N'],
-                    tO: [
-                        parseInt(document.querySelector('input[name="intake_speed"]').value),
-                        parseInt(document.querySelector('input[name="shooter_accuracy"]').value),
-                        state.teleop_balls_shot,
-                        document.querySelector('input[name="passes_bump"]').checked ? 1 : 0,
-                        document.querySelector('input[name="passes_trench"]').checked ? 1 : 0
-                    ],
-                    e: document.querySelector('input[name="endgameClimb"]:checked')?.value || 'N',
-                    n: document.getElementById('notesBoard').value.substring(0, 100) // Truncate notes for QR capacity
-                };
-
-                const qrString = JSON.stringify(data);
-                const qrContainer = document.getElementById('qrcode-container');
-                qrContainer.innerHTML = '';
-                new QRCode(qrContainer, {
-                    text: qrString,
-                    width: 256,
-                    height: 256,
-                    colorDark: "#000000",
-                    colorLight: "#ffffff",
-                    correctLevel: QRCode.CorrectLevel.M
-                });
-
-                document.getElementById('qr-modal').classList.remove('hidden');
-            };
-
-            window.closeQRModal = function () {
-                document.getElementById('qr-modal').classList.add('hidden');
-            };
-
-            // --- Strategy Whiteboard Logic ---
-            const canvas = document.getElementById('strategyCanvas');
-            const ctx = canvas.getContext('2d');
-            let isDrawing = false;
-            let paths = [];
-            let currentPath = [];
-            let currentColor = '#3b82f6'; // Match the selected button
-            const lineWidth = 5;
-            window.canvasHasDrawn = false;
-
-            function resizeCanvas() {
-                const rect = canvas.parentElement.getBoundingClientRect();
-                canvas.width = rect.width;
-                canvas.height = rect.height;
-                redrawPaths();
-            }
-            window.addEventListener('resize', resizeCanvas);
-            setTimeout(resizeCanvas, 150);
-
-            function redrawPaths() {
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
-                ctx.lineCap = 'round';
-                ctx.lineJoin = 'round';
-                ctx.lineWidth = lineWidth;
-                paths.forEach(path => {
-                    if (path.points.length < 2) return;
-                    ctx.strokeStyle = path.color;
-                    ctx.beginPath();
-                    ctx.moveTo(path.points[0].x, path.points[0].y);
-                    for (let i = 1; i < path.points.length; i++) {
-                        ctx.lineTo(path.points[i].x, path.points[i].y);
-                    }
-                    ctx.stroke();
-                });
-            }
-
-            function getCoordinates(e) {
-                const rect = canvas.getBoundingClientRect();
-                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-                return { x: clientX - rect.left, y: clientY - rect.top };
-            }
-
-            function startDrawing(e) {
-                // Ignore touches outside of single fingers
-                if (e.touches && e.touches.length > 1) return;
-
-                isDrawing = true;
-                const coords = getCoordinates(e);
-                currentPath = { color: currentColor, points: [coords] };
-            }
-
-            function draw(e) {
-                if (!isDrawing) return;
-                e.preventDefault(); // Prevent scrolling while drawing on mobile
-                const coords = getCoordinates(e);
-                currentPath.points.push(coords);
-
-                ctx.lineCap = 'round';
-                ctx.lineJoin = 'round';
-                ctx.lineWidth = lineWidth;
-                ctx.strokeStyle = currentColor;
-
-                ctx.beginPath();
-                const lastIdx = currentPath.points.length - 2;
-                ctx.moveTo(currentPath.points[lastIdx].x, currentPath.points[lastIdx].y);
-                ctx.lineTo(coords.x, coords.y);
-                ctx.stroke();
-                window.canvasHasDrawn = true;
-            }
-
-            function stopDrawing(e) {
-                if (!isDrawing) return;
-                isDrawing = false;
-                if (currentPath.points.length > 0) {
-                    paths.push(currentPath);
-                }
-            }
-
-            canvas.addEventListener('mousedown', startDrawing);
-            canvas.addEventListener('mousemove', draw);
-            window.addEventListener('mouseup', stopDrawing); // capture mouseup outside canvas
-
-            canvas.addEventListener('touchstart', startDrawing, { passive: false });
-            canvas.addEventListener('touchmove', draw, { passive: false });
-            window.addEventListener('touchend', stopDrawing);
-
-            document.querySelectorAll('.color-btn').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    document.querySelectorAll('.color-btn').forEach(b => b.style.borderColor = 'transparent');
-                    currentColor = btn.getAttribute('data-color');
-                    btn.style.borderColor = 'white';
-                });
-            });
-
-            document.getElementById('undo-btn').addEventListener('click', () => {
-                paths.pop();
-                redrawPaths();
-                if (paths.length === 0) window.canvasHasDrawn = false;
-            });
-
-            document.getElementById('clear-btn').addEventListener('click', () => {
-                paths = [];
-                window.canvasHasDrawn = false;
-                redrawPaths();
-            });
-        });
-    </script>
-    <!-- QR Modal -->
-    <div id="qr-modal" class="hidden fixed inset-0 z-[100] flex items-center justify-center p-4">
-        <div class="absolute inset-0 bg-slate-900/80 backdrop-blur-sm" onclick="closeQRModal()"></div>
-        <div class="relative bg-white p-8 rounded-3xl shadow-2xl flex flex-col items-center gap-6 max-w-sm w-full">
-            <h3 class="text-xl font-bold text-slate-900">Sync QR Code</h3>
-            <div id="qrcode-container" class="p-4 bg-white rounded-xl border-4 border-slate-100"></div>
-            <p class="text-xs text-center text-slate-500 font-medium">Have a Leader or Captain scan this QR code to sync your
-                data instantly.</p>
-            <button onclick="closeQRModal()"
-                class="w-full h-12 rounded-xl bg-slate-100 text-slate-900 font-bold hover:bg-slate-200 transition-colors">Close</button>
-        </div>
+    <div class="grid sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-3">
+      <div><p class="label">Fuel preloaded</p><div class="counter" data-counter="auto_start_balls" data-max="8"><button type="button" class="minus" aria-label="Less">−</button><output>0</output><button type="button" class="plus" aria-label="More">+</button></div></div>
+      <div><p class="label">Fuel shot</p><div class="counter" data-counter="auto_balls_shot"><button type="button" class="minus" aria-label="Less">−</button><output>0</output><button type="button" class="plus" aria-label="More">+</button></div></div>
+      <div><p class="label">Fuel scored</p><div class="counter" data-counter="auto_balls_scored"><button type="button" class="minus" aria-label="Less">−</button><output>0</output><button type="button" class="plus" aria-label="More">+</button></div></div>
     </div>
-</body>
+    <div><p class="label">Climb during auto</p>
+      <div class="seg" role="radiogroup" aria-label="Auto climb">
+        {% for v in ['None', 'L1', 'L2', 'L3'] %}<input type="radio" name="auto_climb" id="ac-{{ v }}" value="{{ v }}" {% if loop.first %}checked{% endif %}><label for="ac-{{ v }}">{{ v }}</label>{% endfor %}
+      </div></div>
+  </section>
 
-</html>
+  <!-- TELEOP -->
+  <section class="phase panel panel-pad grid gap-4 content-start hidden" data-phase="tele" aria-labelledby="tele-h">
+    <h3 id="tele-h" class="font-display font-bold text-2xl">Teleop</h3>
+    <div>
+      <p class="label">Fuel shot</p>
+      <div class="counter" data-counter="teleop_balls_shot"><button type="button" class="minus" aria-label="Less">−</button><output>0</output><button type="button" class="plus" aria-label="More">+</button></div>
+      <div class="grid grid-cols-4 gap-2 mt-2">
+        <button type="button" class="btn btn-secondary" data-bump="teleop_balls_shot" data-by="-5">−5</button>
+        <button type="button" class="btn btn-secondary" data-bump="teleop_balls_shot" data-by="5">+5</button>
+        <button type="button" class="btn btn-secondary" data-bump="teleop_balls_shot" data-by="10">+10</button>
+        <button type="button" class="btn btn-secondary" data-bump="teleop_balls_shot" data-by="20">+20</button>
+      </div>
+    </div>
+    <div><p class="label">Intake speed</p>
+      <div class="seg" role="radiogroup" aria-label="Intake speed, 1 slow to 5 fast">{% for v in range(1, 6) %}<input type="radio" name="teleop_intake_speed" id="is-{{ v }}" value="{{ v }}" {% if v == 3 %}checked{% endif %}><label for="is-{{ v }}">{{ v }}</label>{% endfor %}</div>
+      <div class="flex justify-between text-xs text-muted mt-1 px-1"><span>Slow</span><span>Fast</span></div></div>
+    <div><p class="label">Shooting accuracy</p>
+      <div class="seg" role="radiogroup" aria-label="Accuracy, 1 misses most to 5 almost all in">{% for v in range(1, 6) %}<input type="radio" name="teleop_shooter_accuracy" id="sa-{{ v }}" value="{{ v }}" {% if v == 3 %}checked{% endif %}><label for="sa-{{ v }}">{{ v }}</label>{% endfor %}</div>
+      <div class="flex justify-between text-xs text-muted mt-1 px-1"><span>Misses most</span><span>Almost all in</span></div></div>
+    <div><p class="label">Field paths used</p>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="flex items-center gap-3 p-3 rounded-xl bg-raised border border-line cursor-pointer min-h-[52px]"><input type="checkbox" class="check" name="passes_bump"> Drives over the bump</label>
+        <label class="flex items-center gap-3 p-3 rounded-xl bg-raised border border-line cursor-pointer min-h-[52px]"><input type="checkbox" class="check" name="passes_trench"> Goes under the trench</label>
+      </div></div>
+  </section>
+
+  <!-- ENDGAME + NOTES -->
+  <section class="phase panel panel-pad grid gap-4 content-start hidden" data-phase="end" aria-labelledby="end-h">
+    <h3 id="end-h" class="font-display font-bold text-2xl">Endgame</h3>
+    <div><p class="label">Climb at the end</p>
+      <div class="seg" role="radiogroup" aria-label="Endgame climb">
+        {% for v in ['None', 'L1', 'L2', 'L3'] %}<input type="radio" name="endgame_climb" id="ec-{{ v }}" value="{{ v }}" {% if loop.first %}checked{% endif %}><label for="ec-{{ v }}">{{ v }}</label>{% endfor %}
+      </div></div>
+    <div>
+      <label class="label" for="notes">Notes</label>
+      <div class="flex flex-wrap gap-2 mb-2" id="quick-notes">
+        {% for t in ['Played defense', 'Broke down', 'Tipped over', 'Lots of fouls', 'Fast cycles', 'Good driver', 'No show'] %}<button type="button" class="chip hover:border-accent">{{ t }}</button>{% endfor %}
+      </div>
+      <textarea id="notes" name="notes" class="field min-h-[120px]" maxlength="2000" placeholder="What stood out? Strategy, problems, strengths…"></textarea>
+    </div>
+  </section>
+</div>
+
+<div class="scout-actions mt-4 -mx-4 px-4 py-3 bg-bg/95 backdrop-blur border-t border-line flex gap-2 lg:static lg:mx-0 lg:px-0 lg:border-0 lg:bg-transparent">
+  <button type="button" class="btn btn-secondary" data-open="share-modal" title="Share without internet"><span class="material-symbols-outlined">qr_code_2</span><span class="hidden sm:inline">QR / file</span></button>
+  <button type="button" class="btn btn-ghost hidden lg:inline-flex" id="reset-form"><span class="material-symbols-outlined">restart_alt</span>Reset</button>
+  <button type="submit" class="btn btn-primary flex-1 lg:flex-none lg:ml-auto lg:min-w-[240px]" id="submit-btn"><span class="material-symbols-outlined">send</span>Submit report</button>
+</div>
+</form>
+
+<div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-title">
+  <div class="modal grid gap-3 max-w-md text-center">
+    <h3 id="share-title" class="font-display font-bold text-2xl">Share without internet</h3>
+    <p class="text-sm text-muted">Show this code to your Head Scout, who scans it from Analytics → Import. The drawn path is only in the file.</p>
+    <div id="qr" class="mx-auto bg-white p-3 rounded-xl"></div>
+    <div class="flex gap-2 justify-center"><button class="btn btn-secondary" id="dl-json"><span class="material-symbols-outlined">download</span>Download file</button><button class="btn btn-primary" data-close="share-modal">Done</button></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const CTX = { assignment_id: {{ assignment_id|tojson }}, match_key: {{ match_key|tojson }}, team_key: {{ team_key|tojson }},
+    manual: {{ (manual or false)|tojson }}, user_id: {{ current_user.id|tojson }} };
+  const form = document.getElementById('scout-form');
+  const counters = {};
+  let start = null;      // {x, y} normalised
+  let strokes = [];      // [{color, points:[{x,y}]}] normalised
+  let color = '#F2C230';
+
+  // ── Phase tabs (phones/tablets) ──
+  function showPhase(p) { document.querySelectorAll('.phase').forEach((s) => s.classList.toggle('hidden', s.dataset.phase !== p)); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  document.querySelectorAll('input[name=phase]').forEach((r) => r.addEventListener('change', () => showPhase(r.value)));
+
+  // ── Counters ──
+  document.querySelectorAll('[data-counter]').forEach((el) => {
+    const key = el.dataset.counter, max = +(el.dataset.max || 999), out = el.querySelector('output');
+    const set = (v) => { counters[key] = Math.max(0, Math.min(max, v)); out.textContent = counters[key]; saveDraft(); };
+    counters[key] = 0;
+    el._set = set;
+    el.querySelector('.plus').addEventListener('click', () => { set(counters[key] + 1); if (navigator.vibrate) navigator.vibrate(15); });
+    el.querySelector('.minus').addEventListener('click', () => set(counters[key] - 1));
+  });
+  const setCounter = (k, v) => document.querySelector(`[data-counter="${k}"]`)._set(v);
+  document.querySelectorAll('[data-bump]').forEach((b) => b.addEventListener('click', () => setCounter(b.dataset.bump, counters[b.dataset.bump] + +b.dataset.by)));
+
+  // ── Field canvas ──
+  const wrap = document.getElementById('field'), canvas = document.getElementById('field-canvas'), ctx = canvas.getContext('2d');
+  const tool = () => document.querySelector('input[name=tool]:checked').value;
+  function redraw() {
+    const r = wrap.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    canvas.width = r.width * dpr; canvas.height = r.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paint(ctx, r.width, r.height);
+  }
+  function paint(c, W, H) {
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    strokes.forEach((s) => {
+      if (s.points.length < 2) return;
+      c.strokeStyle = s.color; c.lineWidth = Math.max(3, W / 160);
+      c.beginPath(); s.points.forEach((p, i) => (i ? c.lineTo(p.x * W, p.y * H) : c.moveTo(p.x * W, p.y * H))); c.stroke();
+      const a = s.points[s.points.length - 2], b = s.points[s.points.length - 1];   // arrow head
+      const ang = Math.atan2((b.y - a.y) * H, (b.x - a.x) * W), L = Math.max(10, W / 50);
+      c.beginPath(); c.moveTo(b.x * W, b.y * H);
+      c.lineTo(b.x * W - L * Math.cos(ang - 0.45), b.y * H - L * Math.sin(ang - 0.45));
+      c.moveTo(b.x * W, b.y * H);
+      c.lineTo(b.x * W - L * Math.cos(ang + 0.45), b.y * H - L * Math.sin(ang + 0.45)); c.stroke();
+    });
+    if (start) {
+      const S = Math.max(22, W / 22), x = start.x * W - S / 2, y = start.y * H - S / 2;
+      c.fillStyle = 'rgba(242,194,48,.35)'; c.strokeStyle = '#F2C230'; c.lineWidth = 3;
+      c.fillRect(x, y, S, S); c.strokeRect(x, y, S, S);
+    }
+  }
+  const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
+  let drawing = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+    const p = pos(e);
+    if (tool() === 'start') {
+      start = p; redraw(); saveDraft();
+      document.getElementById('tool-path').checked = true;
+      document.getElementById('field-hint').textContent = 'Now draw the path. Switch back to Start to move the robot.';
+      return;
+    }
+    drawing = { color, points: [p] }; strokes.push(drawing);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drawing) return;
+    const p = pos(e), last = drawing.points[drawing.points.length - 1];
+    if (Math.hypot(p.x - last.x, p.y - last.y) > 0.004) { drawing.points.push({ x: +p.x.toFixed(4), y: +p.y.toFixed(4) }); redraw(); }
+  });
+  const endDraw = () => { if (drawing) { if (drawing.points.length < 2) strokes.pop(); drawing = null; redraw(); saveDraft(); } };
+  canvas.addEventListener('pointerup', endDraw); canvas.addEventListener('pointercancel', endDraw);
+  document.getElementById('undo').addEventListener('click', () => { strokes.pop(); redraw(); saveDraft(); });
+  document.getElementById('clear').addEventListener('click', () => { strokes = []; start = null; document.getElementById('tool-start').checked = true; redraw(); saveDraft(); });
+  document.getElementById('swatches').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-color]'); if (!b) return;
+    color = b.dataset.color;
+    document.querySelectorAll('[data-color]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    document.getElementById('tool-path').checked = true;
+  });
+  new ResizeObserver(redraw).observe(wrap);
+
+  // ── Notes quick tags ──
+  document.getElementById('quick-notes').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const n = document.getElementById('notes');
+    n.value = (n.value.trim() ? n.value.trim() + '. ' : '') + b.textContent.trim(); saveDraft();
+  });
+
+  // ── Match identity (assignment or manual fields) ──
+  function identity() {
+    if (!CTX.manual) return { match_key: CTX.match_key, team_key: CTX.team_key };
+    const ev = document.getElementById('m-event').value.trim().toLowerCase();
+    const lvl = document.querySelector('input[name=level]:checked').value;
+    const n = parseInt(document.getElementById('m-number').value, 10), set = parseInt(document.getElementById('m-set').value, 10) || 1;
+    const team = parseInt(document.getElementById('m-team').value, 10);
+    if (!/^\d{4}[a-z0-9]+$/.test(ev) || !n || !team) return null;
+    const mk = lvl === 'qm' ? `${ev}_qm${n}` : `${ev}_${lvl}${lvl === 'f' ? 1 : set}m${n}`;
+    return { match_key: mk, team_key: 'frc' + team, event_key: ev, comp_level: lvl, match_number: n, set_number: set, team_number: team };
+  }
+  if (CTX.manual) {
+    document.querySelectorAll('input[name=level]').forEach((r) => r.addEventListener('change', () => document.getElementById('set-wrap').classList.toggle('hidden', r.value !== 'sf' || !r.checked)));
+  }
+
+  const radio = (n) => document.querySelector(`input[name=${n}]:checked`)?.value;
+  function payload() {
+    return {
+      assignment_id: CTX.assignment_id || null,
+      ...identity(),
+      starting_position: start, auto_trajectory: strokes,
+      auto_start_balls: counters.auto_start_balls, auto_balls_shot: counters.auto_balls_shot, auto_balls_scored: counters.auto_balls_scored,
+      auto_climb: radio('auto_climb'),
+      teleop_intake_speed: +radio('teleop_intake_speed'), teleop_shooter_accuracy: +radio('teleop_shooter_accuracy'),
+      teleop_balls_shot: counters.teleop_balls_shot,
+      passes_bump: form.passes_bump.checked, passes_trench: form.passes_trench.checked,
+      endgame_climb: radio('endgame_climb'), notes: document.getElementById('notes').value.trim(),
+    };
+  }
+  function exportFull() {
+    const p = payload();
+    return { metadata: { match_key: p.match_key, team_key: p.team_key, scouter_id: CTX.user_id, exported_at: new Date().toISOString() },
+      autonomous: { starting_position: start, trajectory: strokes, start_balls: p.auto_start_balls, balls_shot: p.auto_balls_shot, balls_scored: p.auto_balls_scored, climb: p.auto_climb },
+      teleop: { intake_speed: p.teleop_intake_speed, shooter_accuracy: p.teleop_shooter_accuracy, balls_shot: p.teleop_balls_shot, passes_bump: p.passes_bump, passes_trench: p.passes_trench },
+      endgame: { climb: p.endgame_climb }, notes: p.notes };
+  }
+
+  // ── Draft autosave (survives a refresh, a dead battery or a lost connection) ──
+  const DKEY = 'scout.draft.match.' + (CTX.assignment_id || 'manual');
+  let draftTimer;
+  function saveDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(() => localStorage.setItem(DKEY, JSON.stringify({ ...payload(), _at: Date.now() })), 300); }
+  function loadDraft() {
+    let d; try { d = JSON.parse(localStorage.getItem(DKEY) || 'null'); } catch (_) { return; }
+    if (!d || Date.now() - d._at > 3 * 86400e3) return;
+    start = d.starting_position || null; strokes = Array.isArray(d.auto_trajectory) ? d.auto_trajectory : [];
+    ['auto_start_balls', 'auto_balls_shot', 'auto_balls_scored', 'teleop_balls_shot'].forEach((k) => setCounter(k, d[k] || 0));
+    [['auto_climb', d.auto_climb], ['endgame_climb', d.endgame_climb], ['teleop_intake_speed', d.teleop_intake_speed], ['teleop_shooter_accuracy', d.teleop_shooter_accuracy]]
+      .forEach(([n, v]) => { const el = document.querySelector(`input[name=${n}][value="${v}"]`); if (el) el.checked = true; });
+    form.passes_bump.checked = !!d.passes_bump; form.passes_trench.checked = !!d.passes_trench;
+    document.getElementById('notes').value = d.notes || '';
+    if (CTX.manual && d.team_number) {
+      document.getElementById('m-number').value = d.match_number || ''; document.getElementById('m-team').value = d.team_number || '';
+      if (d.event_key) document.getElementById('m-event').value = d.event_key;
+    }
+    if (start) document.getElementById('tool-path').checked = true;
+    redraw(); toast('Restored your unsent report');
+  }
+  form.addEventListener('change', saveDraft); form.addEventListener('input', saveDraft);
+  document.getElementById('reset-form').addEventListener('click', () => { if (confirm('Clear everything on this form?')) { localStorage.removeItem(DKEY); location.reload(); } });
+
+  // ── Strategy image (field + path) uploaded after a successful submit ──
+  async function strategyImage() {
+    const img = wrap.querySelector('img');
+    if (!img.complete) await new Promise((r) => { img.onload = r; img.onerror = r; });
+    const W = 1000, H = 500, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d'); x.fillStyle = '#141B26'; x.fillRect(0, 0, W, H);
+    try { x.drawImage(img, 0, 0, W, H); } catch (_) {}
+    paint(x, W, H);
+    return c.toDataURL('image/jpeg', 0.8);
+  }
+
+  // ── Submit ──
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = identity();
+    if (!id) { toast('Fill in the event, match number and team first', 'error'); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (counters.auto_balls_scored > counters.auto_balls_shot && !confirm('Auto: more fuel scored than shot. Submit anyway?')) return;
+    const btn = document.getElementById('submit-btn'); btn.disabled = true; btn.innerHTML = '<span class="material-symbols-outlined">progress_activity</span>Sending…';
+    const data = payload();
+    const url = CTX.manual ? '/api/manual-match' : '/api/submit-match-scout';
+    try {
+      const res = await submitOrQueue(url, data, `Match ${id.match_key.split('_').pop().toUpperCase()} · ${id.team_key.replace('frc', '')}`);
+      localStorage.removeItem(DKEY);
+      if (res.ok) {
+        if (strokes.length && res.data.match_id) {
+          try { await api('/api/match-scout/upload-strategy', 'POST', { match_id: res.data.match_id, image_data: await strategyImage() }); } catch (_) { /* image is optional */ }
+        }
+        sessionStorage.setItem('scout.flash', 'Report sent. Thanks!');
+      } else {
+        sessionStorage.setItem('scout.flash', 'No connection: report saved on this phone and will send automatically.');
+      }
+      location.href = '/dashboard';
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false; btn.innerHTML = '<span class="material-symbols-outlined">send</span>Submit report';
+    }
+  });
+
+  // ── QR / JSON share ──
+  document.querySelector('[data-open="share-modal"]').addEventListener('click', () => {
+    const id = identity();
+    const box = document.getElementById('qr'); box.innerHTML = '';
+    if (!id) { box.innerHTML = '<p class="text-black p-4">Fill in the match and team first.</p>'; return; }
+    const compact = scoutPayload.compact(exportFull()); compact.n = (compact.n || '').slice(0, 300);
+    if (typeof QRCode === 'undefined') { box.innerHTML = '<p class="text-black p-4">QR library unavailable offline. Use the file instead.</p>'; return; }
+    const size = Math.min(320, window.innerWidth - 96);
+    new QRCode(box, { text: JSON.stringify(compact), width: size, height: size, correctLevel: QRCode.CorrectLevel.L });
+  });
+  document.getElementById('dl-json').addEventListener('click', () => {
+    const full = exportFull();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(full, null, 2)], { type: 'application/json' }));
+    a.download = `scout_${(full.metadata.match_key || 'match')}_${full.metadata.team_key || ''}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  loadDraft(); redraw();
+})();
+</script>
+{% endblock %}
