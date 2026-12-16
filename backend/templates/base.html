@@ -80,7 +80,7 @@
     <div class="nav-group-title">Strategy</div>
     {{ navlink('/drive-team-briefing', 'sports_esports', 'Match briefing') }}
     {{ navlink('/analytics', 'monitoring', 'Analytics', '/head-scout') }}
-    {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{% endif %}
+    {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{{ navlink('/quality', 'fact_check', 'Data quality') }}{% endif %}
     <div class="nav-group-title">Team</div>
     {{ navlink('/members', 'badge', 'Members') }}
     {% if u.is_admin %}{{ navlink('/admin-hub', 'admin_panel_settings', 'Admin hub') }}{% endif %}
@@ -150,7 +150,7 @@
         {% if u.is_active_member %}
         {{ navlink('/drive-team-briefing', 'sports_esports', 'Match briefing') }}
         {{ navlink('/analytics', 'monitoring', 'Analytics', '/head-scout') }}
-        {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{% endif %}
+        {% if u.is_admin %}{{ navlink('/picklist', 'format_list_numbered', 'Pick list') }}{{ navlink('/quality', 'fact_check', 'Data quality') }}{% endif %}
         {{ navlink('/members', 'badge', 'Members') }}
         {% if u.is_admin %}{{ navlink('/admin-hub', 'admin_panel_settings', 'Admin hub') }}{% endif %}
         {% endif %}

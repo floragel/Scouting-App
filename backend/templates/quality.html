@@ -1,0 +1,84 @@
+{% extends 'base.html' %}
+{% block title %}Data quality{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+  <div><h2 class="page-title">Data quality</h2>
+    <p class="text-muted max-w-2xl">Each alliance's official score compared with what our scouts recorded for its three robots. Big gaps usually mean a robot was scouted wrong or in the wrong match.</p></div>
+  {% if events %}
+  <select class="field !w-auto" aria-label="Event" onchange="const u=new URL(location.href);u.searchParams.set('event',this.value);location.href=u">
+    {% for e in events %}<option value="{{ e.id }}" {% if event and e.id == event.id %}selected{% endif %}>{{ e.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+</div>
+
+{% if not report %}
+<div class="panel empty"><span class="material-symbols-outlined text-5xl text-muted">fact_check</span>
+  <p class="font-bold text-lg mt-2">No event selected</p><p class="text-muted">Choose the event being scouted in the Admin hub.</p></div>
+{% elif not report.alliances %}
+<div class="panel empty"><span class="material-symbols-outlined text-5xl text-muted">hourglass_empty</span>
+  <p class="font-bold text-lg mt-2">No matches played yet at {{ event.name }}</p><p class="text-muted">Checks start as soon as official scores are posted on The Blue Alliance.</p></div>
+{% else %}
+{% set s = report.summary %}
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+  <div class="panel panel-pad"><p class="text-sm text-muted">Robots scouted</p><p class="stat-value">{{ s.coverage_pct|round|int }}%</p><p class="text-sm text-muted">{{ s.checkable }} of {{ s.played_alliances }} alliances fully covered</p></div>
+  <div class="panel panel-pad"><p class="text-sm text-muted">Typical gap</p><p class="stat-value">{{ ('±' ~ s.median_error_pct ~ '%') if s.median_error_pct is not none else '—' }}</p><p class="text-sm text-muted">median, after event bias</p></div>
+  <div class="panel panel-pad"><p class="text-sm text-muted">Alliances to re-check</p><p class="stat-value {% if s.flagged %}text-red{% endif %}">{{ s.flagged }}</p><p class="text-sm text-muted">gap above 25%</p></div>
+  <div class="panel panel-pad"><p class="text-sm text-muted">Missing robots</p><p class="stat-value {% if s.missing %}text-warn{% endif %}">{{ s.missing }}</p><p class="text-sm text-muted">alliances not fully scouted</p></div>
+</div>
+
+<div class="grid gap-4 xl:grid-cols-3">
+  <section class="panel xl:col-span-2" aria-labelledby="al-h">
+    <div class="panel-pad pb-3 flex flex-wrap gap-2 items-center justify-between">
+      <h3 id="al-h" class="font-display font-bold text-xl">Alliances</h3>
+      <div class="seg" role="radiogroup" aria-label="Filter">
+        <input type="radio" name="f" id="f-issues" value="issues" checked><label for="f-issues" class="px-3">To check</label>
+        <input type="radio" name="f" id="f-all" value="all"><label for="f-all" class="px-3">All</label>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Match</th><th>Robots</th><th class="num">Official</th><th class="num">Scouted</th><th class="num">Gap</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="text-sm text-muted panel-pad pt-2">Our estimate converts fuel, accuracy and climbs into points. Official scores also contain fouls and bonuses, so the event-wide ratio ({{ s.bias }}) is removed before comparing.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="sc-h">
+    <div class="panel-pad pb-2"><h3 id="sc-h" class="font-display font-bold text-xl">Scout accuracy</h3>
+      <p class="text-sm text-muted">Average gap of the alliances each scout helped cover. Lower is better.</p></div>
+    <ul class="divide-line">
+      {% for sc in report.scouts %}
+      <li class="px-4 py-3 flex items-center gap-3">
+        <span class="font-display font-bold text-xl w-6 text-muted">{{ loop.index }}</span>
+        <div class="flex-1 min-w-0"><p class="font-bold truncate">{{ sc.name or 'Unknown' }}</p>
+          <p class="text-sm text-muted">{{ sc.alliances }} alliances · {% if sc.bias_pct > 5 %}tends to over-count{% elif sc.bias_pct < -5 %}tends to under-count{% else %}no clear bias{% endif %}</p></div>
+        <span class="chip {% if sc.mean_abs_error_pct <= 15 %}chip-good{% elif sc.mean_abs_error_pct <= 30 %}chip-accent{% else %}chip-red{% endif %}">±{{ sc.mean_abs_error_pct }}%</span>
+      </li>
+      {% else %}<li class="empty">Needs fully scouted alliances.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if report and report.alliances %}
+<script>
+const AL = {{ report.alliances|tojson }};
+function render() {
+  const all = document.getElementById('f-all').checked;
+  const list = AL.filter((a) => all || a.flag);
+  document.getElementById('rows').innerHTML = list.map((a) => {
+    const robots = a.robots.map((r) => `<a href="/teams?team=${r.team}" class="bumper ${a.color === 'red' ? 'bumper-red' : 'bumper-blue'} ${r.scouted ? '' : 'opacity-40'}" title="${r.scouted ? esc(r.scouter || '') + ': ' + r.points + ' pts' : 'Not scouted'}">${r.team}</a>`).join(' ');
+    const gap = a.error === null || a.error === undefined ? '<span class="text-muted">—</span>'
+      : `<span class="${a.flag ? 'text-red font-bold' : ''}">${a.error > 0 ? '+' : ''}${a.error_pct}%</span>`;
+    const tag = a.flag === 'check' ? '<span class="chip chip-red">Re-check</span>' : a.flag === 'missing' ? `<span class="chip">${a.coverage}/${a.robots.length} scouted</span>` : '<span class="chip chip-good">OK</span>';
+    return `<tr><td class="font-bold whitespace-nowrap">${esc(a.label)}</td><td><div class="flex gap-1">${robots}</div></td>
+      <td class="num">${a.official}</td><td class="num">${a.estimated}</td><td class="num">${gap}</td><td>${tag}</td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="empty">Nothing to re-check. Nice work!</td></tr>';
+}
+document.querySelectorAll('input[name=f]').forEach((r) => r.addEventListener('change', render));
+render();
+</script>
+{% endif %}
+{% endblock %}

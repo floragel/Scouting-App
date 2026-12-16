@@ -100,11 +100,14 @@ def main():
 
         skill = {n: random.uniform(0.2, 1.0) for n in NUMBERS}
         skill[254] = skill[1678] = 0.97
-        for m in matches[:16]:
+        import services  # noqa: E402  (points model, to make official scores consistent)
+        for qi, m in enumerate(matches[:16]):
             for color in ('red', 'blue'):
+                alliance_pts = 0.0
                 for k in m['alliances'][color]['team_keys']:
                     num = int(k[3:])
                     if num == 6622:
+                        alliance_pts += random.uniform(15, 40)  # our robot, never scouted by us
                         continue
                     s = skill[num]
                     shot_a = random.randint(0, 6)
@@ -120,6 +123,13 @@ def main():
                         notes=random.choice(['', '', 'Fast cycles', 'Defended well', 'Tipped once', 'Intake jammed in teleop', 'Great driver']),
                         starting_position=json.dumps({'x': round(random.uniform(.1, .3), 2), 'y': round(random.uniform(.2, .8), 2)}),
                         scouter_id=random.choice(scouts[:5]).id))
+                    db.session.flush()
+                    alliance_pts += services.estimated_points(MatchScoutData.query.order_by(MatchScoutData.id.desc()).first())
+                # Official score = what robots did * fouls/bonus factor + noise; a few deliberate scouting mistakes.
+                off = alliance_pts * 1.12 + random.uniform(-6, 6)
+                if (qi, color) in ((4, 'red'), (11, 'blue')):
+                    off *= 1.7
+                m['alliances'][color]['score'] = max(0, round(off))
         for num in NUMBERS[1:16]:
             db.session.add(PitScoutData(
                 org_team_id=org.id, team_id=teams[num].id, event_id=ev.id,

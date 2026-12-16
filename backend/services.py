@@ -310,3 +310,118 @@ def scouter_counts(user, event_ids=None):
 
 def to_json(data):
     return json.dumps(data, default=str)
+
+
+# ─── Points model (2026 REBUILT) ──────────────────────────────────────────
+# Used to turn a scouted row into estimated match points, for quality control
+# and predictions. Season configs can override these values (see season_config).
+DEFAULT_POINTS = {
+    'fuel': 1,                       # each fuel scored in the active hub
+    'auto_climb': 15,                # tower L1 during auto
+    'endgame': {'L1': 10, 'L2': 20, 'L3': 30},
+    # Teleop is scouted as "fuel shot" + a 1–5 accuracy rating: share that goes in.
+    'accuracy': {1: 0.2, 2: 0.4, 3: 0.6, 4: 0.8, 5: 0.95},
+}
+
+
+def points_model(year=None):
+    try:
+        from season_config import points_for  # optional override per season
+        return points_for(year) or DEFAULT_POINTS
+    except Exception:
+        return DEFAULT_POINTS
+
+
+def estimated_points(m, model=None):
+    """Estimated points one robot contributed in one scouted match."""
+    model = model or DEFAULT_POINTS
+    acc = model['accuracy'].get(int(m.teleop_shooter_accuracy or 3), 0.6) if m.teleop_shooter_accuracy else 0.6
+    pts = (m.auto_balls_scored or 0) * model['fuel']
+    pts += (m.teleop_balls_shot or 0) * acc * model['fuel']
+    if _climbed(m.auto_climb):
+        pts += model['auto_climb']
+    pts += model['endgame'].get(str(m.endgame_climb or 'None'), 0)
+    return round(pts, 1)
+
+
+def quality_report(user, event):
+    """Compare what our scouts recorded with the official alliance scores from TBA.
+
+    An alliance is "checkable" when all three robots were scouted. Official scores
+    include fouls and things we don't scout, so we also report the event-wide bias
+    and flag alliances whose gap is far from it.
+    """
+    model = points_model(event.year)
+    rows = match_query(user).filter(MatchScoutData.event_id == event.id).all()
+    by_slot = {}
+    for r in rows:
+        if r.match_key and r.team:
+            by_slot[(r.match_key, r.team.team_number)] = r
+
+    alliances = []
+    for m in frc_api.sorted_matches(frc_api.get_event_matches(event.tba_key)):
+        for color in ('red', 'blue'):
+            a = (m.get('alliances') or {}).get(color) or {}
+            official = a.get('score')
+            if official is None or official < 0:
+                continue
+            robots = []
+            for k in a.get('team_keys', []):
+                num = int(k[3:]) if k[3:].isdigit() else 0
+                r = by_slot.get((m['key'], num))
+                robots.append({'team': num, 'scouted': r is not None, 'row_id': r.id if r else None,
+                               'points': estimated_points(r, model) if r else None,
+                               'scouter_id': r.scouter_id if r else None,
+                               'scouter': r.scouter.name if r and r.scouter else None})
+            scouted = [x for x in robots if x['scouted']]
+            est = round(sum(x['points'] for x in scouted), 1)
+            alliances.append({'match_key': m['key'], 'label': frc_api.match_label(m), 'color': color,
+                              'official': official, 'estimated': est, 'robots': robots,
+                              'coverage': len(scouted), 'complete': len(scouted) == len(robots) and robots})
+
+    complete = [a for a in alliances if a['complete']]
+    ratios = sorted(a['estimated'] / a['official'] for a in complete if a['official'] > 0)
+    bias = ratios[len(ratios) // 2] if ratios else 1.0          # median estimated/official
+    for a in alliances:
+        if not a['complete'] or a['official'] <= 0:
+            a['error'] = None
+            a['flag'] = 'missing' if a['coverage'] < len(a['robots']) else None
+            continue
+        expected = a['official'] * bias                          # official score in "our scouting units"
+        a['error'] = round(a['estimated'] - expected, 1)
+        a['error_pct'] = round(100 * a['error'] / expected, 1) if expected else 0
+        a['flag'] = 'check' if abs(a['error']) > max(10, 0.25 * expected) else None
+
+    # Per-scout accuracy: each checkable alliance's error is shared by the scouts who covered it.
+    scouts = {}
+    for a in alliances:
+        if a.get('error') is None:
+            continue
+        for rb in a['robots']:
+            s = scouts.setdefault(rb['scouter_id'], {'scouter_id': rb['scouter_id'], 'name': rb['scouter'],
+                                                     'alliances': 0, 'abs_err': 0.0, 'err': 0.0, 'flags': 0})
+            s['alliances'] += 1
+            s['abs_err'] += abs(a['error_pct'])
+            s['err'] += a['error_pct']
+            s['flags'] += 1 if a['flag'] else 0
+    scout_rows = []
+    for s in scouts.values():
+        n = s['alliances']
+        scout_rows.append({**s, 'mean_abs_error_pct': round(s['abs_err'] / n, 1), 'bias_pct': round(s['err'] / n, 1)})
+    scout_rows.sort(key=lambda s: s['mean_abs_error_pct'])
+
+    errs = sorted(abs(a['error_pct']) for a in alliances if a.get('error') is not None)
+    total_slots = sum(len(a['robots']) for a in alliances)
+    return {
+        'alliances': alliances,
+        'scouts': scout_rows,
+        'summary': {
+            'played_alliances': len(alliances),
+            'checkable': len(complete),
+            'coverage_pct': round(100 * sum(a['coverage'] for a in alliances) / total_slots, 1) if total_slots else 0,
+            'median_error_pct': errs[len(errs) // 2] if errs else None,
+            'flagged': sum(1 for a in alliances if a['flag'] == 'check'),
+            'missing': sum(1 for a in alliances if a['flag'] == 'missing'),
+            'bias': round(bias, 3),
+        },
+    }

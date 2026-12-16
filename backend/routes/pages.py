@@ -168,6 +168,23 @@ def analytics_view():
                            selected_event=selected_event, stats=list(stats.values()))
 
 
+@pages_bp.route('/quality')
+@admin_required
+def quality_view():
+    """Scouting quality: our estimates vs official alliance scores."""
+    user = current_user()
+    year, seasons = _year()
+    events = [e for e in services.events_for_year(year) if e.tba_key]
+    event = None
+    ev_id = request.args.get('event', type=int)
+    if ev_id:
+        event = next((e for e in events if e.id == ev_id), None)
+    event = event or services.active_event(user, year)
+    report = services.quality_report(user, event) if event and event.tba_key else None
+    return render_template('quality.html', seasons=seasons, selected_year=year, events=events,
+                           event=event, report=report)
+
+
 @pages_bp.route('/picklist')
 @admin_required
 def picklist_view():
