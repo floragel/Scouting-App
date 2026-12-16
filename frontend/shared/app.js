@@ -250,13 +250,14 @@ window.scoutPayload = {
         ts: [ts.drivetrain, ts.motor_type, ts.motor_count, ts.weight_lbs, d.length_in, d.width_in],
         gc: [gc.max_fuel_capacity, gc.climb_level, gc.intake_type, gc.scoring_preference],
         a: [a.leave_starting_line, a.score_fuel_hub, a.collect_extra_fuel, a.climb_tower_l1].map((b) => (b ? 1 : 0)),
-        n: (full.analysis || {}).notes || '' };
+        n: (full.analysis || {}).notes || '', x: full.custom && Object.keys(full.custom).length ? full.custom : undefined };
     }
     const a = full.autonomous || {}, t = full.teleop || {}, sp = a.starting_position;
     return { v: 2, m: m.match_key, t: m.team_key, s: m.scouter_id || 0,
       a: [sp && typeof sp.x === 'number' ? [+sp.x.toFixed(3), +sp.y.toFixed(3)] : null, a.start_balls, a.balls_shot, a.balls_scored, a.climb || 'None'],
       tO: [t.intake_speed, t.shooter_accuracy, t.balls_shot, t.passes_bump ? 1 : 0, t.passes_trench ? 1 : 0],
-      e: (full.endgame || {}).climb || 'None', n: full.notes || '' };
+      e: (full.endgame || {}).climb || 'None', n: full.notes || '',
+      x: full.custom && Object.keys(full.custom).length ? full.custom : undefined };
   },
   expand(c) {
     if (c.metadata) return c; // already full
@@ -266,13 +267,13 @@ window.scoutPayload = {
         technical_specs: { drivetrain: ts[0], motor_type: ts[1], motor_count: ts[2], weight_lbs: ts[3], dimensions: { length_in: ts[4], width_in: ts[5] } },
         game_compliance: { max_fuel_capacity: gc[0], climb_level: gc[1], intake_type: gc[2], scoring_preference: gc[3] },
         autonomous: { leave_starting_line: a[0] === 1, score_fuel_hub: a[1] === 1, collect_extra_fuel: a[2] === 1, climb_tower_l1: a[3] === 1 },
-        analysis: { notes: c.n } };
+        analysis: { notes: c.n }, custom: c.x };
     }
     const a = c.a || [], t = c.tO || [], sp = Array.isArray(a[0]) ? a[0] : null;
     return { metadata: { match_key: c.m, team_key: c.t, scouter_id: c.s },
       autonomous: { starting_position: sp ? { x: +sp[0], y: +sp[1] } : null, start_balls: a[1], balls_shot: a[2], balls_scored: a[3], climb: a[4] || 'None' },
       teleop: { intake_speed: t[0], shooter_accuracy: t[1], balls_shot: t[2], passes_bump: t[3] === 1, passes_trench: t[4] === 1 },
-      endgame: { climb: c.e }, notes: c.n };
+      endgame: { climb: c.e }, notes: c.n, custom: c.x };
   },
   label(full) {
     const m = full.metadata || {};
@@ -383,3 +384,71 @@ if (document.body ? document.body.dataset.member === '1' : true) {
     setInterval(window.scoutNotify.poll, 60000);
   });
 }
+
+/* ─── Season custom fields ───
+ * Renders the questions a team added in its season form editor, reads and restores
+ * the answers. Radios are named "cf__<id>" so they never clash with built-in fields. */
+window.customForm = {
+  html(fields) {
+    const e = window.esc;
+    return fields.map((f) => {
+      const id = 'cf__' + f.id, help = f.help ? `<p class="text-xs text-muted mt-1">${e(f.help)}</p>` : '';
+      const head = `<p class="label" id="${id}-l">${e(f.label)}</p>`;
+      if (f.type === 'counter') {
+        return `<div data-cf="${e(f.id)}" data-type="counter">${head}<div class="counter" data-cf-counter data-max="${+f.max || 99}" role="group" aria-labelledby="${id}-l"><button type="button" class="minus" aria-label="Less">−</button><output>0</output><button type="button" class="plus" aria-label="More">+</button></div>${help}</div>`;
+      }
+      if (f.type === 'rating') {
+        return `<div data-cf="${e(f.id)}" data-type="rating">${head}<div class="seg" role="radiogroup" aria-labelledby="${id}-l">${[1, 2, 3, 4, 5].map((v) => `<input type="radio" name="${id}" id="${id}-${v}" value="${v}"><label for="${id}-${v}">${v}</label>`).join('')}</div>${help}</div>`;
+      }
+      if (f.type === 'toggle') {
+        return `<div data-cf="${e(f.id)}" data-type="toggle"><label class="flex items-center gap-3 p-3 rounded-xl bg-raised border border-line cursor-pointer min-h-[52px]"><input type="checkbox" class="check"> ${e(f.label)}</label>${help}</div>`;
+      }
+      if (f.type === 'choice') {
+        const opts = f.options || [];
+        const ctl = opts.length <= 4
+          ? `<div class="seg" role="radiogroup" aria-labelledby="${id}-l">${opts.map((o, i) => `<input type="radio" name="${id}" id="${id}-${i}" value="${e(o)}"><label for="${id}-${i}">${e(o)}</label>`).join('')}</div>`
+          : `<select class="field" aria-labelledby="${id}-l"><option value="">Choose…</option>${opts.map((o) => `<option>${e(o)}</option>`).join('')}</select>`;
+        return `<div data-cf="${e(f.id)}" data-type="choice">${head}${ctl}${help}</div>`;
+      }
+      return `<div data-cf="${e(f.id)}" data-type="text"><label class="label" for="${id}">${e(f.label)}</label><input id="${id}" class="field" maxlength="500">${help}</div>`;
+    }).join('');
+  },
+  render(root, fields, onChange) {
+    root.innerHTML = window.customForm.html(fields);
+    root.querySelectorAll('[data-cf-counter]').forEach((c) => {
+      const out = c.querySelector('output'), max = +c.dataset.max;
+      c._set = (v) => { out.textContent = Math.max(0, Math.min(max, v)); if (onChange) onChange(); };
+      c.querySelector('.plus').addEventListener('click', () => { c._set(+out.textContent + 1); if (navigator.vibrate) navigator.vibrate(15); });
+      c.querySelector('.minus').addEventListener('click', () => c._set(+out.textContent - 1));
+    });
+  },
+  read(root) {
+    const out = {};
+    root.querySelectorAll('[data-cf]').forEach((w) => {
+      const k = w.dataset.cf, t = w.dataset.type;
+      if (t === 'counter') out[k] = +w.querySelector('output').textContent;
+      else if (t === 'toggle') out[k] = w.querySelector('input').checked;
+      else if (t === 'text') { const v = w.querySelector('input').value.trim(); if (v) out[k] = v; }
+      else {
+        const v = w.querySelector('input:checked')?.value ?? w.querySelector('select')?.value;
+        if (v) out[k] = t === 'rating' ? +v : v;
+      }
+    });
+    return out;
+  },
+  fill(root, values) {
+    if (!values) return;
+    root.querySelectorAll('[data-cf]').forEach((w) => {
+      const v = values[w.dataset.cf], t = w.dataset.type;
+      if (v === undefined || v === null) return;
+      if (t === 'counter') w.querySelector('output').textContent = +v || 0;
+      else if (t === 'toggle') w.querySelector('input').checked = !!v;
+      else if (t === 'text') w.querySelector('input').value = v;
+      else {
+        const sel = w.querySelector('select');
+        if (sel) sel.value = v;
+        else w.querySelectorAll('input').forEach((i) => { i.checked = i.value === String(v); });
+      }
+    });
+  },
+};

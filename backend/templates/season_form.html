@@ -1,0 +1,197 @@
+{% extends 'base.html' %}
+{% block title %}Scouting form{% endblock %}
+{% block head %}<style>
+  .q-row { display: grid; gap: .5rem; grid-template-columns: 1fr auto; align-items: start; }
+  .q-row + .q-row { border-top: 1px solid rgb(var(--c-line)); padding-top: .75rem; }
+  .q-tools { display: flex; gap: .125rem; }
+  @media (min-width: 1280px) { .form-side { position: sticky; top: calc(var(--shell-top, 64px) + 16px); } }
+</style>{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+  <div><h2 class="page-title">Scouting form · {{ selected_year }}</h2>
+    <p class="text-muted max-w-2xl">Add the questions your scouts answer this season. Changes apply to new reports right away, on every phone, and show up on team pages and in the CSV export.</p></div>
+  <div class="seg !w-auto" role="radiogroup" aria-label="Which form">
+    <input type="radio" name="kind" id="k-match" value="match" checked><label for="k-match" class="px-4">Match form</label>
+    <input type="radio" name="kind" id="k-pit" value="pit"><label for="k-pit" class="px-4">Pit form</label>
+  </div>
+</div>
+
+<div class="grid gap-4 xl:grid-cols-[1fr_380px] items-start">
+  <div class="grid gap-4" id="phases" aria-live="polite"></div>
+
+  <aside class="form-side grid gap-4">
+    <section class="panel panel-pad grid gap-3" aria-labelledby="save-h">
+      <h3 id="save-h" class="sr-only">Save</h3>
+      <button type="button" class="btn btn-primary w-full" id="save"><span class="material-symbols-outlined">save</span>Save form</button>
+      <p class="text-sm text-muted text-center" id="status">Loading…</p>
+      <button type="button" class="btn btn-ghost btn-sm" id="copy-prev"><span class="material-symbols-outlined">content_copy</span>Start from the {{ selected_year - 1 }} form</button>
+    </section>
+
+    <section class="panel panel-pad grid gap-3" aria-labelledby="builtin-h">
+      <div class="flex items-start justify-between gap-3">
+        <div><h3 id="builtin-h" class="font-display font-bold text-xl">Built-in questions</h3>
+          <p class="text-sm text-muted" id="builtin-help"></p></div>
+        <label class="flex items-center gap-2 font-semibold cursor-pointer shrink-0"><input type="checkbox" class="check" id="show-builtin"> Show</label>
+      </div>
+    </section>
+
+    <section class="panel panel-pad grid gap-3" aria-labelledby="pts-h" id="points-panel">
+      <div><h3 id="pts-h" class="font-display font-bold text-xl">Points</h3>
+        <p class="text-sm text-muted">Used for predictions, data quality and the scout leaderboard. Custom counters and checkboxes can also be worth points.</p></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="label" for="p-fuel">Each fuel</label><input id="p-fuel" class="field" inputmode="decimal" data-pts="fuel"></div>
+        <div><label class="label" for="p-auto">Auto climb</label><input id="p-auto" class="field" inputmode="decimal" data-pts="auto_climb"></div>
+        <div><label class="label" for="p-l1">Endgame L1</label><input id="p-l1" class="field" inputmode="decimal" data-pts="L1"></div>
+        <div><label class="label" for="p-l2">Endgame L2</label><input id="p-l2" class="field" inputmode="decimal" data-pts="L2"></div>
+        <div><label class="label" for="p-l3">Endgame L3</label><input id="p-l3" class="field" inputmode="decimal" data-pts="L3"></div>
+      </div>
+    </section>
+  </aside>
+</div>
+
+<section class="panel panel-pad mt-4" aria-labelledby="pv-h">
+  <h3 id="pv-h" class="font-display font-bold text-xl">Preview</h3>
+  <p class="text-sm text-muted mb-3">What scouts will see under each phase, after the built-in questions.</p>
+  <div class="grid gap-4 md:grid-cols-3" id="preview"></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const YEAR = {{ selected_year|tojson }};
+  const PHASES = {{ phases|tojson }};
+  const TYPES = { counter: 'Counter (+ / −)', rating: 'Rating 1–5', toggle: 'Yes / no', choice: 'Multiple choice', text: 'Short text' };
+  const PHASE_NAMES = { auto: 'Autonomous', teleop: 'Teleop', endgame: 'Endgame', robot: 'Robot', strategy: 'Strategy' };
+  const BUILTIN_HELP = {
+    match: 'The 2026 REBUILT questions: fuel counts, accuracy, climbs, bump and trench. Hide them for a new game; the field drawing and notes always stay.',
+    pit: 'The 2026 game abilities: fuel capacity, intake, shooting range, climb, autonomous. Drivetrain, motors, size and photo always stay.',
+  };
+  let kind = 'match', cfg = null, dirty = false;
+
+  const $ = (id) => document.getElementById(id);
+  const setDirty = (v) => { dirty = v; $('status').textContent = v ? 'Unsaved changes' : 'All changes saved'; };
+  window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  function rowHtml(f, i, list) {
+    const e = esc, pts = kind === 'match' && (f.type === 'counter' || f.type === 'toggle');
+    return `<div class="q-row" data-i="${i}">
+      <div class="grid gap-2 min-w-0">
+        <div class="grid gap-2 sm:grid-cols-[1fr_190px]">
+          <input class="field" data-k="label" value="${e(f.label)}" maxlength="60" placeholder="Question, e.g. Coral on L4" aria-label="Question">
+          <select class="field" data-k="type" aria-label="Answer type">${Object.entries(TYPES).map(([v, l]) => `<option value="${v}" ${v === f.type ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        </div>
+        <div class="grid gap-2 sm:grid-cols-3">
+          ${f.type === 'choice' ? `<input class="field sm:col-span-2" data-k="options" value="${e((f.options || []).join(', '))}" placeholder="Options, separated by commas" aria-label="Options">` : ''}
+          ${f.type === 'counter' ? `<label class="flex items-center gap-2 text-sm text-muted">Max <input class="field" data-k="max" inputmode="numeric" value="${f.max ?? 99}" aria-label="Maximum"></label>` : ''}
+          ${pts ? `<label class="flex items-center gap-2 text-sm text-muted">Points <input class="field" data-k="points" inputmode="decimal" value="${f.points ?? 0}" aria-label="Points ${f.type === 'counter' ? 'each' : 'if yes'}"></label>` : ''}
+          <input class="field ${f.type === 'choice' ? 'sm:col-span-3' : 'sm:col-span-' + (3 - (f.type === 'counter') - pts)}" data-k="help" value="${e(f.help || '')}" maxlength="100" placeholder="Hint for scouts (optional)" aria-label="Hint">
+        </div>
+      </div>
+      <div class="q-tools">
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="up" aria-label="Move up" ${i === 0 ? 'disabled' : ''}><span class="material-symbols-outlined">arrow_upward</span></button>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="down" aria-label="Move down" ${i === list.length - 1 ? 'disabled' : ''}><span class="material-symbols-outlined">arrow_downward</span></button>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm text-red" data-act="del" aria-label="Delete question"><span class="material-symbols-outlined">delete</span></button>
+      </div>
+    </div>`;
+  }
+
+  function render() {
+    $('phases').innerHTML = PHASES[kind].map((ph) => {
+      const list = cfg.fields.filter((f) => f.phase === ph);
+      return `<section class="panel panel-pad" data-phase="${ph}" aria-labelledby="ph-${ph}">
+        <div class="flex items-center justify-between gap-2 mb-3"><h3 id="ph-${ph}" class="font-display font-bold text-xl">${PHASE_NAMES[ph]}</h3>
+          <button type="button" class="btn btn-secondary btn-sm" data-add="${ph}"><span class="material-symbols-outlined">add</span>Add question</button></div>
+        ${list.length ? `<div class="grid gap-3">${list.map(rowHtml).join('')}</div>` : `<p class="text-sm text-muted">No extra questions in this phase.</p>`}
+      </section>`;
+    }).join('');
+    $('show-builtin').checked = !cfg.hide_builtin;
+    $('builtin-help').textContent = BUILTIN_HELP[kind];
+    $('points-panel').classList.toggle('hidden', kind !== 'match');
+    if (kind === 'match') {
+      document.querySelectorAll('[data-pts]').forEach((i) => { const k = i.dataset.pts; i.value = k in cfg.points ? cfg.points[k] : cfg.points.endgame[k]; });
+    }
+    renderPreview();
+  }
+
+  function renderPreview() {
+    $('preview').innerHTML = PHASES[kind].map((ph) => `<div class="rounded-xl border border-line p-3"><p class="font-bold mb-2">${PHASE_NAMES[ph]}</p><div class="grid gap-3" data-pv="${ph}"></div></div>`).join('');
+    PHASES[kind].forEach((ph) => {
+      const fields = cfg.fields.filter((f) => f.phase === ph && f.label.trim()).map((f, i) => ({ ...f, id: f.id || 'pv' + i }));
+      const box = document.querySelector(`[data-pv="${ph}"]`);
+      if (fields.length) customForm.render(box, fields); else box.innerHTML = '<p class="text-sm text-muted">—</p>';
+    });
+  }
+
+  // Edits: the list is indexed per phase, so map back to the global array
+  const fieldAt = (el) => {
+    const ph = el.closest('[data-phase]').dataset.phase, i = +el.closest('[data-i]').dataset.i;
+    return cfg.fields.filter((f) => f.phase === ph)[i];
+  };
+  $('phases').addEventListener('input', (e) => {
+    const k = e.target.dataset.k; if (!k || k === 'type') return;
+    const f = fieldAt(e.target);
+    if (k === 'options') f.options = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+    else if (k === 'max' || k === 'points') f[k] = e.target.value === '' ? '' : +e.target.value;
+    else f[k] = e.target.value;
+    setDirty(true); clearTimeout(window._pv); window._pv = setTimeout(renderPreview, 250);
+  });
+  $('phases').addEventListener('change', (e) => {
+    if (e.target.dataset.k !== 'type') return;
+    const f = fieldAt(e.target); f.type = e.target.value;
+    if (f.type === 'choice' && !(f.options || []).length) f.options = ['Yes', 'Sometimes', 'No'];
+    setDirty(true); render();
+  });
+  $('phases').addEventListener('click', (e) => {
+    const add = e.target.closest('[data-add]');
+    if (add) {
+      if (cfg.fields.length >= 40) return toast('40 questions at most', 'error');
+      cfg.fields.push({ id: '', label: '', type: 'counter', phase: add.dataset.add, max: 99, points: 0, help: '' });
+      setDirty(true); render();
+      const rows = document.querySelectorAll(`[data-phase="${add.dataset.add}"] [data-k="label"]`); rows[rows.length - 1]?.focus();
+      return;
+    }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const f = fieldAt(b), all = cfg.fields, gi = all.indexOf(f);
+    const same = all.map((x, j) => [x, j]).filter(([x]) => x.phase === f.phase).map(([, j]) => j);
+    const pos = same.indexOf(gi);
+    if (b.dataset.act === 'del') { if (f.label && !confirm(`Delete “${f.label}”? Answers already sent stay in the database.`)) return; all.splice(gi, 1); }
+    if (b.dataset.act === 'up' && pos > 0) [all[gi], all[same[pos - 1]]] = [all[same[pos - 1]], all[gi]];
+    if (b.dataset.act === 'down' && pos < same.length - 1) [all[gi], all[same[pos + 1]]] = [all[same[pos + 1]], all[gi]];
+    setDirty(true); render();
+  });
+  $('show-builtin').addEventListener('change', (e) => { cfg.hide_builtin = !e.target.checked; setDirty(true); });
+  document.querySelectorAll('[data-pts]').forEach((i) => i.addEventListener('input', () => {
+    const k = i.dataset.pts, v = i.value === '' ? 0 : +i.value;
+    if (k in cfg.points) cfg.points[k] = v; else cfg.points.endgame[k] = v;
+    setDirty(true);
+  }));
+
+  async function load(year = YEAR, keepDirty = false) {
+    $('status').textContent = 'Loading…';
+    try { cfg = (await api(`/api/season-form?year=${year}&kind=${kind}`)).config; }
+    catch (err) { $('status').textContent = err.message; return; }
+    render(); setDirty(keepDirty);
+  }
+  $('save').addEventListener('click', async () => {
+    const empty = cfg.fields.filter((f) => !f.label.trim()).length;
+    if (empty && !confirm(`${empty} question${empty > 1 ? 's have' : ' has'} no text and will be removed. Save anyway?`)) return;
+    $('save').disabled = true;
+    try {
+      cfg = (await api('/api/season-form', 'PUT', { year: YEAR, kind, config: cfg })).config;
+      render(); setDirty(false); toast('Form saved', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+    $('save').disabled = false;
+  });
+  $('copy-prev').addEventListener('click', async () => {
+    if (cfg.fields.length && !confirm(`Replace these questions with the ${YEAR - 1} form? Nothing is saved until you press Save.`)) return;
+    await load(YEAR - 1, true);
+    toast(cfg.fields.length ? `Copied ${cfg.fields.length} questions. Review and save.` : `No ${YEAR - 1} form to copy`);
+  });
+  document.querySelectorAll('input[name=kind]').forEach((r) => r.addEventListener('change', () => {
+    if (dirty && !confirm('Discard unsaved changes?')) { document.getElementById('k-' + kind).checked = true; return; }
+    kind = r.value; load();
+  }));
+  load();
+})();
+</script>
+{% endblock %}

@@ -232,6 +232,7 @@ class PitScoutData(db.Model):
     fuel_capacity = db.Column(db.Integer, default=0)
     notes = db.Column(db.Text)
     photo_path = db.Column(db.String(255))
+    extra_json = db.Column(db.Text, nullable=True)   # answers to the season's custom fields
 
     scouter_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=utcnow)
@@ -309,6 +310,7 @@ class MatchScoutData(db.Model):
 
     notes = db.Column(db.Text)
     strategy_image_url = db.Column(db.String(255), nullable=True)
+    extra_json = db.Column(db.Text, nullable=True)   # answers to the season's custom fields
 
     scouter_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=utcnow)
@@ -453,3 +455,17 @@ class NotificationLog(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     key = db.Column(db.String(120), primary_key=True)
     sent_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
+
+
+class SeasonForm(db.Model):
+    """A team's scouting form for one season: custom fields and points values."""
+    __tablename__ = 'season_form'
+    id = db.Column(db.Integer, primary_key=True)
+    org_team_id = db.Column(db.Integer, db.ForeignKey('team.id'), nullable=False)
+    year = db.Column(db.Integer, nullable=False)
+    kind = db.Column(db.String(10), nullable=False)            # 'match' or 'pit'
+    config_json = db.Column(db.Text, nullable=False, default='{}', server_default='{}')
+    updated_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (UniqueConstraint('org_team_id', 'year', 'kind', name='uq_season_form'),)

@@ -6,6 +6,7 @@ import re
 
 from flask import Blueprint, Response, jsonify, request
 
+import season_config
 import services
 from models import Event, MatchScoutData, PitScoutData, ScoutAssignment, User, db
 from security import admin_required, current_user, member_required
@@ -54,6 +55,19 @@ def _text(val, limit=MAX_NOTES):
 def _choice(val, allowed, default):
     v = str(val or '').strip()
     return v if v in allowed else default
+
+
+def _set_extra(row, kind, year, raw):
+    """Store validated answers to the season's custom fields (kept as-is when not sent)."""
+    if raw is None:
+        return
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return
+    cfg = season_config.get_config(row.org_team_id, year, kind)
+    row.extra_json = json.dumps(season_config.parse_answers(cfg['fields'], raw)) if cfg['fields'] else None
 
 
 def parse_match_key(match_key):
@@ -111,6 +125,7 @@ def upsert_match(user, match_key, team_key, fields, scouter_id=None):
     row.passes_bump = _bool(fields.get('passes_bump'))
     row.passes_trench = _bool(fields.get('passes_trench'))
     row.endgame_climb = _climb(fields.get('endgame_climb'))
+    _set_extra(row, 'match', event.year, fields.get('extra'))
     row.notes = _text(fields.get('notes'))
     row.scouter_id = scouter_id or user.id
     return row
@@ -140,6 +155,7 @@ def upsert_pit(user, team_key, event, fields, scouter_id=None):
     row.auto_collect_fuel = _bool(fields.get('auto_collect_fuel'))
     row.auto_climb_l1 = _bool(fields.get('auto_climb_l1'))
     row.auto_pickup = _bool(fields.get('auto_pickup'))
+    _set_extra(row, 'pit', event.year, fields.get('extra'))
     row.notes = _text(fields.get('notes'))
     row.scouter_id = scouter_id or user.id
     return row
@@ -229,6 +245,7 @@ def submit_pit_scout_web():
         'auto_collect_fuel': form.get('auto_collect_fuel'),
         'auto_climb_l1': form.get('auto_climb_l1'),
         'auto_pickup': form.get('auto_pickup'),
+        'extra': form.get('extra'),
         'notes': form.get('notes'),
     }
     try:
@@ -291,6 +308,7 @@ def _import_item(user, data, fallback_event):
             'auto_leave': auto.get('leave_starting_line'), 'auto_score_fuel': auto.get('score_fuel_hub'),
             'auto_collect_fuel': auto.get('collect_extra_fuel'), 'auto_climb_l1': auto.get('climb_tower_l1'),
             'notes': (data.get('analysis') or {}).get('notes') or data.get('notes'),
+            'extra': data.get('custom'),
         }, scouter)
         return 'pit'
 
@@ -304,7 +322,7 @@ def _import_item(user, data, fallback_event):
         'teleop_intake_speed': tele.get('intake_speed'), 'teleop_shooter_accuracy': tele.get('shooter_accuracy'),
         'teleop_balls_shot': tele.get('balls_shot'), 'passes_bump': tele.get('passes_bump'),
         'passes_trench': tele.get('passes_trench'), 'endgame_climb': end.get('climb'),
-        'notes': data.get('notes'),
+        'notes': data.get('notes'), 'extra': data.get('custom'),
     }, scouter)
     return 'match'
 
@@ -381,6 +399,24 @@ def delete_pit_row(row_id):
 
 # ─── CSV export ───────────────────────────────────────────────────────────
 
+def _with_custom(user, year, kind, header, data, rows):
+    """Add one column per custom field of the season (or one JSON column for all seasons)."""
+    if year:
+        fields = season_config.get_config(user.team_id, year, kind)['fields']
+        if not fields:
+            return header, data
+        header = header + [f['id'] for f in fields]
+        for line, r in zip(data, rows):
+            a = season_config.answers_of(r)
+            line.extend(int(v) if isinstance(v, bool) else v for v in (a.get(f['id'], '') for f in fields))
+        return header, data
+    if any(r.extra_json for r in rows):
+        header = header + ['custom']
+        for line, r in zip(data, rows):
+            line.append(r.extra_json or '')
+    return header, data
+
+
 def _csv_response(filename, header, rows):
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -408,6 +444,7 @@ def export_matches():
              m.auto_climb, m.teleop_intake_speed, m.teleop_shooter_accuracy, m.teleop_balls_shot,
              int(bool(m.passes_bump)), int(bool(m.passes_trench)), m.endgame_climb, m.notes or '',
              m.scouter.name if m.scouter else ''] for m in rows]
+    header, data = _with_custom(user, year, 'match', header, data, rows)
     return _csv_response(f'match_scouting_{year or "all"}.csv', header, data)
 
 
@@ -422,9 +459,41 @@ def export_pits():
     header = ['event', 'team', 'drivetrain', 'motors', 'motor_count', 'weight_lbs', 'length_in', 'width_in',
               'max_fuel', 'climb_level', 'intake', 'scoring', 'auto_leave', 'auto_score', 'auto_collect',
               'auto_climb_l1', 'notes', 'photo', 'scouter']
+    pits = q.all()
     data = [[p.event.tba_key if p.event else '', p.team.team_number if p.team else '', p.drivetrain_type,
              p.motor_type, p.motor_count, p.weight, p.dimensions_l, p.dimensions_w, p.max_fuel_capacity,
              p.climb_level, p.intake_type, p.scoring_preference, int(bool(p.auto_leave)),
              int(bool(p.auto_score_fuel)), int(bool(p.auto_collect_fuel)), int(bool(p.auto_climb_l1)),
-             p.notes or '', p.photo_path or '', p.scouter.name if p.scouter else ''] for p in q.all()]
+             p.notes or '', p.photo_path or '', p.scouter.name if p.scouter else ''] for p in pits]
+    header, data = _with_custom(user, year, 'pit', header, data, pits)
     return _csv_response(f'pit_scouting_{year or "all"}.csv', header, data)
+
+
+# ─── Season form configuration ────────────────────────────────────────────
+
+@scouting_bp.route('/api/season-form', methods=['GET'])
+@member_required
+def get_season_form():
+    user = current_user()
+    year = request.args.get('year', services.default_season(), type=int)
+    kind = request.args.get('kind', 'match')
+    if kind not in season_config.KINDS:
+        return jsonify({'error': 'Unknown form'}), 400
+    return jsonify({'year': year, 'kind': kind, 'config': season_config.get_config(user.team_id, year, kind)})
+
+
+@scouting_bp.route('/api/season-form', methods=['PUT'])
+@admin_required
+def put_season_form():
+    user = current_user()
+    data = request.get_json(silent=True) or {}
+    kind = data.get('kind')
+    try:
+        year = int(data.get('year'))
+        if kind not in season_config.KINDS or not 1992 <= year <= 2100:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid season or form'}), 400
+    clean = season_config.save_config(user, year, kind, data.get('config'))
+    db.session.commit()
+    return jsonify({'year': year, 'kind': kind, 'config': clean})

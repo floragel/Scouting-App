@@ -56,6 +56,15 @@ cd backend && flask --app app.py create-admin
 After a schema change: `flask --app app.py db migrate -m "what changed"`, review the file in
 `backend/migrations/versions/`, then `db upgrade`.
 
+## Scouting form per season
+
+Admins open **Scouting form** to add their own questions to the match form (per phase: auto,
+teleop, endgame) and the pit form: counters, 1–5 ratings, yes/no, multiple choice and short text.
+For a new game, the built-in 2026 questions can be hidden and the points values changed; counters
+and yes/no questions can be worth points too, so predictions and data quality keep working.
+Answers are kept in `extra_json`, work offline and over QR, appear on team pages and get one column
+each in the CSV export (`?year=`). “Start from the previous season” copies last year's form.
+
 ## Notifications
 
 Each member turns notifications on in **Profile → Notifications** (match lead time 3–15 min,

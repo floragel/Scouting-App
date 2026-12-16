@@ -191,6 +191,7 @@ def _stdev(values):
 def team_stats(matches, pits=None):
     """Aggregate match rows into per-team statistics keyed by team number."""
     out = {}
+    models = {}
     for m in matches:
         num = m.team.team_number if m.team else m.team_id
         s = out.setdefault(num, {
@@ -201,7 +202,7 @@ def team_stats(matches, pits=None):
             'bump': 0, 'trench': 0, 'matches': [], 'pit': None, 'points': [],
         })
         s['match_count'] += 1
-        s['points'].append(estimated_points(m))
+        s['points'].append(estimated_points(m, model_for_row(m, models)))
         s['auto_scored'].append(m.auto_balls_scored or 0)
         s['auto_shot'].append(m.auto_balls_shot or 0)
         s['teleop_shot'].append(m.teleop_balls_shot or 0)
@@ -328,12 +329,24 @@ DEFAULT_POINTS = {
 }
 
 
-def points_model(year=None):
+def points_model(year=None, org_team_id=None):
+    """Points values for a team's season (its own overrides from the form editor, if any)."""
     try:
-        from season_config import points_for  # optional override per season
-        return points_for(year) or DEFAULT_POINTS
+        from season_config import points_for
+        return points_for(year, org_team_id) or DEFAULT_POINTS
     except Exception:
         return DEFAULT_POINTS
+
+
+def model_for_row(m, cache=None):
+    """Points model matching a scouted row's team and season (memoised in `cache`)."""
+    year = m.event.year if m.event else None
+    key = (m.org_team_id, year)
+    if cache is None:
+        return points_model(year, m.org_team_id)
+    if key not in cache:
+        cache[key] = points_model(year, m.org_team_id)
+    return cache[key]
 
 
 def estimated_points(m, model=None):
@@ -345,6 +358,17 @@ def estimated_points(m, model=None):
     if _climbed(m.auto_climb):
         pts += model['auto_climb']
     pts += model['endgame'].get(str(m.endgame_climb or 'None'), 0)
+    if model.get('custom') and m.extra_json:
+        try:
+            extra = json.loads(m.extra_json)
+        except ValueError:
+            extra = {}
+        for fid, ftype, value in model['custom']:
+            v = extra.get(fid)
+            if ftype == 'counter' and isinstance(v, (int, float)):
+                pts += v * value
+            elif ftype == 'toggle' and v is True:
+                pts += value
     return round(pts, 1)
 
 
@@ -355,7 +379,7 @@ def quality_report(user, event):
     include fouls and things we don't scout, so we also report the event-wide bias
     and flag alliances whose gap is far from it.
     """
-    model = points_model(event.year)
+    model = points_model(event.year, user.team_id)
     rows = match_query(user).filter(MatchScoutData.event_id == event.id).all()
     by_slot = {}
     for r in rows:

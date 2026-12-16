@@ -2,6 +2,7 @@
 from flask import Blueprint, abort, redirect, render_template, request, url_for
 
 import frc_api
+import season_config
 import services
 from models import Event, ScoutAssignment, Team, User, db, utcnow
 from security import admin_required, current_user, login_required, member_required
@@ -316,6 +317,20 @@ def _own_assignment(assignment_id, kind):
     return a
 
 
+def _form(kind, key=None):
+    """The team's form for the season of this event / match key (default season otherwise)."""
+    year = services.event_year(key.split('_')[0]) if key else None
+    return season_config.get_config(current_user().team_id, year or services.default_season(), kind)
+
+
+@pages_bp.route('/season-form')
+@admin_required
+def season_form_view():
+    year, seasons = _year()
+    return render_template('season_form.html', seasons=seasons, selected_year=year,
+                           types=season_config.FIELD_TYPES, phases=season_config.PHASES)
+
+
 @pages_bp.route('/match-scout/<int:assignment_id>')
 @member_required
 def match_scout(assignment_id):
@@ -323,7 +338,8 @@ def match_scout(assignment_id):
     team = Team.query.filter_by(tba_key=a.team_key).first()
     return render_template('match_scout.html', match_key=a.match_key, team_key=a.team_key,
                            alliance=(a.alliance_color or '').lower(), assignment_id=a.id,
-                           team_name=team.display_name if team else '', match_label=a.match_label)
+                           team_name=team.display_name if team else '', match_label=a.match_label,
+                           form=_form('match', a.event_key or a.match_key))
 
 
 @pages_bp.route('/match-scout/new')
@@ -334,7 +350,8 @@ def match_scout_manual():
     event = services.active_event(user)
     return render_template('match_scout.html', match_key='', team_key='', alliance='', assignment_id='',
                            team_name='', match_label='', manual=True,
-                           event_key=event.tba_key if event else '')
+                           event_key=event.tba_key if event else '',
+                           form=_form('match', event.tba_key if event else None))
 
 
 @pages_bp.route('/pit-scout/<int:assignment_id>')
@@ -348,13 +365,17 @@ def pit_scout(assignment_id):
         if event:
             existing = services.pit_query(current_user()).filter_by(team_id=team.id, event_id=event.id).first()
     return render_template('pit_scout.html', assignment_id=a.id, team_key=a.team_key, team=team,
-                           existing=existing.to_dict() if existing else None)
+                           existing=existing.to_dict() if existing else None,
+                           existing_extra=season_config.answers_of(existing) if existing else {},
+                           form=_form('pit', a.event_key))
 
 
 @pages_bp.route('/pit-scout/new')
 @member_required
 def pit_scout_manual():
+    event = services.active_event(current_user())
     team_number = request.args.get('team', type=int)
     team = Team.query.filter_by(team_number=team_number).first() if team_number else None
     return render_template('pit_scout.html', assignment_id='', team_key=f'frc{team_number}' if team_number else '',
-                           team=team, existing=None, manual=True)
+                           team=team, existing=None, existing_extra={}, manual=True,
+                           form=_form('pit', event.tba_key if event else None))

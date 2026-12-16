@@ -21,7 +21,7 @@
   <!-- Detail -->
   <section id="detail-pane" class="hidden md:block min-w-0" aria-live="polite">
     <div id="detail-empty" class="panel empty py-24"><span class="material-symbols-outlined">touch_app</span>Pick a team to see its scouting report.</div>
-    <div id="detail" class="hidden grid gap-4"></div>
+    <div id="detail" class="hidden grid grid-cols-1 gap-4"></div>
   </section>
 </div>
 {% endblock %}
@@ -68,6 +68,18 @@ function stat(label, value, hint) {
   return `<div class="rounded-xl bg-raised p-3"><p class="stat-value">${esc(value)}</p><p class="text-sm text-muted mt-1">${esc(label)}</p>${hint ? `<p class="text-xs text-muted">${esc(hint)}</p>` : ''}</div>`;
 }
 
+function customPanel(list) {
+  if (!list.length) return '';
+  const fmt = (c) => c.value === null || c.value === undefined ? '—'
+    : c.type === 'toggle' ? c.value + '%' : c.type === 'rating' ? c.value + '/5' : String(c.value);
+  return `<div class="panel panel-pad"><div class="flex items-center justify-between gap-2 mb-2"><h3 class="font-display font-bold text-xl">This season's questions</h3>
+    <span class="text-sm text-muted">From your team's form</span></div>
+    <dl class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">${list.map((c) => `<div class="rounded-xl bg-raised p-3 min-w-0">
+      <dt class="text-sm text-muted truncate" title="${esc(c.label)}">${esc(c.label)}</dt>
+      <dd class="font-semibold ${c.type === 'text' ? 'text-base' : 'font-display text-2xl'} break-words">${esc(fmt(c))}</dd>
+      <dd class="text-xs text-muted">${esc(c.source)}${c.n ? ' · ' + c.n + ' answer' + (c.n > 1 ? 's' : '') : ''}</dd></div>`).join('')}</dl></div>`;
+}
+
 async function selectTeam(id) {
   currentTeam = id;
   renderList();
@@ -96,7 +108,7 @@ async function selectTeam(id) {
         <h2 class="page-title truncate">${esc(d.nickname || d.team_name)}</h2>
         <p class="text-muted flex items-center gap-1"><span class="material-symbols-outlined text-[18px]">location_on</span>${esc(d.location)}</p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <a class="btn btn-secondary btn-sm" href="https://www.thebluealliance.com/team/${d.team_number}/${YEAR}" target="_blank" rel="noopener">TBA</a>
         <a class="btn btn-secondary btn-sm" href="https://www.statbotics.io/team/${d.team_number}" target="_blank" rel="noopener">Statbotics</a>
         <a class="btn btn-secondary btn-sm" href="/pit-scout/new?team=${d.team_number}"><span class="material-symbols-outlined text-[18px]">build</span>Pit scout</a>
@@ -132,6 +144,7 @@ async function selectTeam(id) {
         <p class="text-xs text-muted mt-2">${p.scouter_name ? 'By ' + esc(p.scouter_name) : ''}</p>` : '<div class="empty">Not pit scouted yet.</div>'}</div>
       ${p && p.photo_path ? `<a href="${esc(p.photo_path)}" target="_blank" rel="noopener"><img src="${esc(p.photo_path)}" alt="Robot photo" class="w-full rounded-xl object-cover aspect-square bg-raised"></a>` : ''}
     </div>
+    ${customPanel(d.custom || [])}
     <div class="panel"><div class="panel-pad pb-2"><h3 class="font-display font-bold text-xl">Match history</h3></div>
       ${d.matches.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Match</th><th class="num">Auto</th><th class="num">Teleop</th><th class="num">Acc.</th><th>Climb</th><th>Notes</th><th>Scout</th></tr></thead><tbody>
       ${d.matches.map((m) => `<tr><td class="font-bold">${esc(m.match_label)}</td><td class="num">${m.auto_balls_scored}</td><td class="num">${m.teleop_balls_shot}</td><td class="num">${m.teleop_shooter_accuracy}/5</td>

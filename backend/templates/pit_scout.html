@@ -46,6 +46,7 @@
       <div><label class="label" for="motor_count">How many</label>
         <div class="num-field"><button type="button" data-step="motor_count" data-by="-1" aria-label="Fewer">−</button><input id="motor_count" name="motor_count" class="field" inputmode="numeric" value="4"><button type="button" data-step="motor_count" data-by="1" aria-label="More">+</button></div></div>
     </div>
+    <div class="grid gap-4" data-cf-phase="robot"></div>
     <div class="grid grid-cols-3 gap-3">
       <div><label class="label" for="weight">Weight (lb)</label><input id="weight" name="weight" class="field" inputmode="decimal" placeholder="115"></div>
       <div><label class="label" for="dim_l">Length (in)</label><input id="dim_l" name="dim_l" class="field" inputmode="decimal" placeholder="28"></div>
@@ -62,7 +63,7 @@
     </div>
   </section>
 
-  <section class="panel panel-pad grid gap-4 content-start" aria-labelledby="game-h">
+  <section class="panel panel-pad grid gap-4 content-start" aria-labelledby="game-h" data-builtin>
     <h3 id="game-h" class="font-display font-bold text-2xl">Game abilities</h3>
     <div><label class="label" for="max_fuel">Fuel it can hold</label>
       <div class="num-field max-w-[220px]"><button type="button" data-step="max_fuel" data-by="-5" aria-label="Less">−</button><input id="max_fuel" name="max_fuel" class="field" inputmode="numeric" value="0"><button type="button" data-step="max_fuel" data-by="5" aria-label="More">+</button></div></div>
@@ -84,6 +85,15 @@
         <label class="flex items-center gap-3 p-3 rounded-xl bg-raised border border-line cursor-pointer min-h-[52px]"><input type="checkbox" class="check" name="{{ n }}" value="true"> {{ l }}</label>
         {% endfor %}
       </div></div>
+  </section>
+
+  <section class="panel panel-pad grid gap-4 content-start hidden" aria-labelledby="cf-auto-h" data-cf-section>
+    <h3 id="cf-auto-h" class="font-display font-bold text-2xl">Autonomous</h3>
+    <div class="grid gap-4" data-cf-phase="auto"></div>
+  </section>
+  <section class="panel panel-pad grid gap-4 content-start hidden" aria-labelledby="cf-strat-h" data-cf-section>
+    <h3 id="cf-strat-h" class="font-display font-bold text-2xl">Strategy</h3>
+    <div class="grid gap-4" data-cf-phase="strategy"></div>
   </section>
 
   <section class="panel panel-pad lg:col-span-2">
@@ -110,11 +120,23 @@
 <script>
 (() => {
   const EXISTING = {{ existing|tojson }};
+  const EXISTING_EXTRA = {{ existing_extra|tojson }};
+  const FORM = {{ form|tojson }};
   const ASSIGNMENT = {{ assignment_id|tojson }};
   const USER = {{ current_user.id|tojson }};
   const form = document.getElementById('pit-form');
   const DKEY = 'scout.draft.pit.' + (ASSIGNMENT || 'manual');
   const setRadio = (n, v) => { const el = form.querySelector(`input[name=${n}][value="${CSS.escape(String(v))}"]`); if (el) el.checked = true; };
+
+  // This season's custom questions (Admin → Scouting form)
+  const cfRoots = [...document.querySelectorAll('[data-cf-phase]')];
+  cfRoots.forEach((root) => {
+    const fields = FORM.fields.filter((f) => f.phase === root.dataset.cfPhase);
+    customForm.render(root, fields, () => save());
+    root.closest('[data-cf-section]')?.classList.toggle('hidden', !fields.length);
+  });
+  if (FORM.hide_builtin) document.querySelectorAll('[data-builtin]').forEach((el) => el.classList.add('hidden'));
+  const customAnswers = () => Object.assign({}, ...cfRoots.map((r) => customForm.read(r)));
 
   document.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
     const i = document.getElementById(b.dataset.step); i.value = Math.max(0, (parseInt(i.value, 10) || 0) + +b.dataset.by); save();
@@ -130,7 +152,8 @@
 
   function values() {
     const fd = new FormData(form);
-    const o = Object.fromEntries([...fd.entries()].filter(([k]) => k !== 'photo'));
+    const o = Object.fromEntries([...fd.entries()].filter(([k]) => k !== 'photo' && !k.startsWith('cf__')));
+    o.extra = customAnswers();
     ['auto_leave', 'auto_score_fuel', 'auto_collect_fuel', 'auto_climb_l1'].forEach((k) => { o[k] = form[k].checked; });
     const n = parseInt(document.getElementById('team-number').value, 10);
     o.team_key = n ? 'frc' + n : '';
@@ -144,11 +167,12 @@
     [['motor_count', d.motor_count], ['weight', d.weight], ['dim_l', d.dim_l ?? d.dimensions_l], ['dim_w', d.dim_w ?? d.dimensions_w],
      ['max_fuel', d.max_fuel ?? d.max_fuel_capacity], ['notes', d.notes]].forEach(([k, v]) => { if (v !== null && v !== undefined && v !== '') form[k].value = v; });
     ['auto_leave', 'auto_score_fuel', 'auto_collect_fuel', 'auto_climb_l1'].forEach((k) => { form[k].checked = !!d[k]; });
+    cfRoots.forEach((r) => customForm.fill(r, d.extra));
   }
   let t; const save = () => { clearTimeout(t); t = setTimeout(() => localStorage.setItem(DKEY, JSON.stringify({ ...values(), _at: Date.now() })), 300); };
   form.addEventListener('input', save); form.addEventListener('change', save);
 
-  fill(EXISTING);
+  fill(EXISTING && { ...EXISTING, extra: EXISTING_EXTRA });
   try {
     const d = JSON.parse(localStorage.getItem(DKEY) || 'null');
     if (d && Date.now() - d._at < 3 * 86400e3 && (!d.team_key || d.team_key === values().team_key || !ASSIGNMENT)) {
@@ -164,6 +188,8 @@
     if (!v.team_key) { toast('Enter the team number', 'error'); document.getElementById('team-number').focus(); return; }
     const btn = document.getElementById('submit-btn'); btn.disabled = true; btn.innerHTML = '<span class="material-symbols-outlined">progress_activity</span>Saving…';
     const fd = new FormData(form); fd.set('team_key', v.team_key);
+    [...fd.keys()].filter((k) => k.startsWith('cf__')).forEach((k) => fd.delete(k));
+    fd.set('extra', JSON.stringify(v.extra));
     ['auto_leave', 'auto_score_fuel', 'auto_collect_fuel', 'auto_climb_l1'].forEach((k) => fd.set(k, form[k].checked ? 'true' : 'false'));
     try {
       await api('/api/submit-pit-scout', 'POST', fd);
@@ -183,7 +209,7 @@
       technical_specs: { drivetrain: v.drivetrain_type, motor_type: v.motor_type, motor_count: +v.motor_count || 0, weight_lbs: +v.weight || null, dimensions: { length_in: +v.dim_l || null, width_in: +v.dim_w || null } },
       game_compliance: { max_fuel_capacity: +v.max_fuel || 0, climb_level: v.climb_level, intake_type: v.intake_type, scoring_preference: v.scoring_pref },
       autonomous: { leave_starting_line: v.auto_leave, score_fuel_hub: v.auto_score_fuel, collect_extra_fuel: v.auto_collect_fuel, climb_tower_l1: v.auto_climb_l1 },
-      analysis: { notes: v.notes } };
+      analysis: { notes: v.notes }, custom: v.extra };
   }
   document.getElementById('share-btn').addEventListener('click', () => {
     const box = document.getElementById('qr'); box.innerHTML = '';

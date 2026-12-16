@@ -82,21 +82,22 @@
       <p class="text-sm text-muted mt-1" id="field-hint">Tap where the robot starts. Then switch to Path and draw where it drives.</p>
     </div>
 
-    <div class="grid sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-3">
+    <div class="grid sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-3" data-builtin>
       <div><p class="label">Fuel preloaded</p><div class="counter" data-counter="auto_start_balls" data-max="8"><button type="button" class="minus" aria-label="Less">−</button><output>0</output><button type="button" class="plus" aria-label="More">+</button></div></div>
       <div><p class="label">Fuel shot</p><div class="counter" data-counter="auto_balls_shot"><button type="button" class="minus" aria-label="Less">−</button><output>0</output><button type="button" class="plus" aria-label="More">+</button></div></div>
       <div><p class="label">Fuel scored</p><div class="counter" data-counter="auto_balls_scored"><button type="button" class="minus" aria-label="Less">−</button><output>0</output><button type="button" class="plus" aria-label="More">+</button></div></div>
     </div>
-    <div><p class="label">Climb during auto</p>
+    <div data-builtin><p class="label">Climb during auto</p>
       <div class="seg" role="radiogroup" aria-label="Auto climb">
         {% for v in ['None', 'L1', 'L2', 'L3'] %}<input type="radio" name="auto_climb" id="ac-{{ v }}" value="{{ v }}" {% if loop.first %}checked{% endif %}><label for="ac-{{ v }}">{{ v }}</label>{% endfor %}
       </div></div>
+    <div class="grid gap-4" data-cf-phase="auto"></div>
   </section>
 
   <!-- TELEOP -->
   <section class="phase panel panel-pad grid gap-4 content-start hidden" data-phase="tele" aria-labelledby="tele-h">
     <h3 id="tele-h" class="font-display font-bold text-2xl">Teleop</h3>
-    <div>
+    <div data-builtin>
       <p class="label">Fuel shot</p>
       <div class="counter" data-counter="teleop_balls_shot"><button type="button" class="minus" aria-label="Less">−</button><output>0</output><button type="button" class="plus" aria-label="More">+</button></div>
       <div class="grid grid-cols-4 gap-2 mt-2">
@@ -106,26 +107,29 @@
         <button type="button" class="btn btn-secondary" data-bump="teleop_balls_shot" data-by="20">+20</button>
       </div>
     </div>
-    <div><p class="label">Intake speed</p>
+    <div data-builtin><p class="label">Intake speed</p>
       <div class="seg" role="radiogroup" aria-label="Intake speed, 1 slow to 5 fast">{% for v in range(1, 6) %}<input type="radio" name="teleop_intake_speed" id="is-{{ v }}" value="{{ v }}" {% if v == 3 %}checked{% endif %}><label for="is-{{ v }}">{{ v }}</label>{% endfor %}</div>
       <div class="flex justify-between text-xs text-muted mt-1 px-1"><span>Slow</span><span>Fast</span></div></div>
-    <div><p class="label">Shooting accuracy</p>
+    <div data-builtin><p class="label">Shooting accuracy</p>
       <div class="seg" role="radiogroup" aria-label="Accuracy, 1 misses most to 5 almost all in">{% for v in range(1, 6) %}<input type="radio" name="teleop_shooter_accuracy" id="sa-{{ v }}" value="{{ v }}" {% if v == 3 %}checked{% endif %}><label for="sa-{{ v }}">{{ v }}</label>{% endfor %}</div>
       <div class="flex justify-between text-xs text-muted mt-1 px-1"><span>Misses most</span><span>Almost all in</span></div></div>
-    <div><p class="label">Field paths used</p>
+    <div data-builtin><p class="label">Field paths used</p>
       <div class="grid grid-cols-2 gap-2">
         <label class="flex items-center gap-3 p-3 rounded-xl bg-raised border border-line cursor-pointer min-h-[52px]"><input type="checkbox" class="check" name="passes_bump"> Drives over the bump</label>
         <label class="flex items-center gap-3 p-3 rounded-xl bg-raised border border-line cursor-pointer min-h-[52px]"><input type="checkbox" class="check" name="passes_trench"> Goes under the trench</label>
       </div></div>
+    <div class="grid gap-4" data-cf-phase="teleop"></div>
+    <p class="empty hidden" data-cf-empty>Nothing to record in this phase this season.</p>
   </section>
 
   <!-- ENDGAME + NOTES -->
   <section class="phase panel panel-pad grid gap-4 content-start hidden" data-phase="end" aria-labelledby="end-h">
     <h3 id="end-h" class="font-display font-bold text-2xl">Endgame</h3>
-    <div><p class="label">Climb at the end</p>
+    <div data-builtin><p class="label">Climb at the end</p>
       <div class="seg" role="radiogroup" aria-label="Endgame climb">
         {% for v in ['None', 'L1', 'L2', 'L3'] %}<input type="radio" name="endgame_climb" id="ec-{{ v }}" value="{{ v }}" {% if loop.first %}checked{% endif %}><label for="ec-{{ v }}">{{ v }}</label>{% endfor %}
       </div></div>
+    <div class="grid gap-4" data-cf-phase="endgame"></div>
     <div>
       <label class="label" for="notes">Notes</label>
       <div class="flex flex-wrap gap-2 mb-2" id="quick-notes">
@@ -157,11 +161,22 @@
 (() => {
   const CTX = { assignment_id: {{ assignment_id|tojson }}, match_key: {{ match_key|tojson }}, team_key: {{ team_key|tojson }},
     manual: {{ (manual or false)|tojson }}, user_id: {{ current_user.id|tojson }} };
+  const FORM = {{ form|tojson }};
   const form = document.getElementById('scout-form');
   const counters = {};
   let start = null;      // {x, y} normalised
   let strokes = [];      // [{color, points:[{x,y}]}] normalised
   let color = '#F2C230';
+
+  // ── This season's custom questions (Admin → Scouting form) ──
+  const cfRoots = [...document.querySelectorAll('[data-cf-phase]')];
+  cfRoots.forEach((root) => customForm.render(root, FORM.fields.filter((f) => f.phase === root.dataset.cfPhase), () => saveDraft()));
+  if (FORM.hide_builtin) {
+    document.querySelectorAll('[data-builtin]').forEach((el) => el.classList.add('hidden'));
+    const tele = document.querySelector('[data-cf-phase="teleop"]');
+    if (!tele.children.length) document.querySelector('[data-cf-empty]').classList.remove('hidden');
+  }
+  const customAnswers = () => Object.assign({}, ...cfRoots.map((r) => customForm.read(r)));
 
   // ── Phase tabs (phones/tablets) ──
   function showPhase(p) { document.querySelectorAll('.phase').forEach((s) => s.classList.toggle('hidden', s.dataset.phase !== p)); window.scrollTo({ top: 0, behavior: 'smooth' }); }
@@ -271,6 +286,7 @@
       teleop_balls_shot: counters.teleop_balls_shot,
       passes_bump: form.passes_bump.checked, passes_trench: form.passes_trench.checked,
       endgame_climb: radio('endgame_climb'), notes: document.getElementById('notes').value.trim(),
+      extra: customAnswers(),
     };
   }
   function exportFull() {
@@ -278,7 +294,7 @@
     return { metadata: { match_key: p.match_key, team_key: p.team_key, scouter_id: CTX.user_id, exported_at: new Date().toISOString() },
       autonomous: { starting_position: start, trajectory: strokes, start_balls: p.auto_start_balls, balls_shot: p.auto_balls_shot, balls_scored: p.auto_balls_scored, climb: p.auto_climb },
       teleop: { intake_speed: p.teleop_intake_speed, shooter_accuracy: p.teleop_shooter_accuracy, balls_shot: p.teleop_balls_shot, passes_bump: p.passes_bump, passes_trench: p.passes_trench },
-      endgame: { climb: p.endgame_climb }, notes: p.notes };
+      endgame: { climb: p.endgame_climb }, notes: p.notes, custom: p.extra };
   }
 
   // ── Draft autosave (survives a refresh, a dead battery or a lost connection) ──
@@ -293,6 +309,7 @@
     [['auto_climb', d.auto_climb], ['endgame_climb', d.endgame_climb], ['teleop_intake_speed', d.teleop_intake_speed], ['teleop_shooter_accuracy', d.teleop_shooter_accuracy]]
       .forEach(([n, v]) => { const el = document.querySelector(`input[name=${n}][value="${v}"]`); if (el) el.checked = true; });
     form.passes_bump.checked = !!d.passes_bump; form.passes_trench.checked = !!d.passes_trench;
+    cfRoots.forEach((r) => customForm.fill(r, d.extra));
     document.getElementById('notes').value = d.notes || '';
     if (CTX.manual && d.team_number) {
       document.getElementById('m-number').value = d.match_number || ''; document.getElementById('m-team').value = d.team_number || '';

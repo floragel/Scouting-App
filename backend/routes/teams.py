@@ -4,7 +4,7 @@ from flask import Blueprint, jsonify, request
 
 import frc_api
 import services
-from models import MatchScoutData, PitScoutData, Team, db
+from models import Event, MatchScoutData, PitScoutData, Team, db
 from security import current_user, member_required
 
 teams_bp = Blueprint('teams', __name__)
@@ -64,6 +64,14 @@ def get_team_details(team_id):
                       'consistency': 0, 'avg_speed': 0, 'avg_accuracy': 0, 'climb_rate': 0, 'power_score': 0}
         d['performance_profile'] = {'auto': 0, 'teleop': 0, 'speed': 0, 'accuracy': 0, 'climb': 0}
     d['pit_info'] = pit.to_dict() if pit else None
+    # Season's custom fields (form editor): averages / % yes / most common answer
+    import season_config
+    form_year = year or (db.session.get(Event, event_id).year if event_id and db.session.get(Event, event_id) else None) \
+        or services.default_season()
+    d['custom'] = [dict(c, source='Matches') for c in season_config.custom_summary(
+        season_config.get_config(user.team_id, form_year, 'match')['fields'], matches)]
+    d['custom'] += [dict(c, source='Pit') for c in season_config.custom_summary(
+        season_config.get_config(user.team_id, form_year, 'pit')['fields'], [pit] if pit else [])]
     d['matches'] = []
     for m in reversed(matches):
         md = m.to_dict()
